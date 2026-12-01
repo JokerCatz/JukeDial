@@ -22,8 +22,10 @@ static uint8_t *s_jpg;                  /* the cover of s_art_hdl (PSRAM) */
 static uint32_t s_jpg_len;
 static char s_art_hdl[PC_BTMETA_HANDLE + 1];
 static volatile bool s_asleep;          /* the tick is paused (read by the glue on other tasks) */
+static uint32_t s_art_ver;              /* counts the covers received: names the picture for the page (now_ops_t.cover_ver) */
 static bool s_low, s_retried;           /* the decoder refused this cover for low internal memory; the one retry was used */
 static now_ops_t *s_ops;
+static pc_btlyr_t s_lyr;                 /* the title lines that came for this song (a phone that sends lyrics as the title) */
 
 static void *grow(void *p, size_t n) { return heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); }
 static void drop(void *p) { heap_caps_free(p); }
@@ -32,6 +34,11 @@ static void drop(void *p) { heap_caps_free(p); }
 static bool known(void) { return pc_btmeta_known(&s_m) && strcmp(s_m.title, PC_BTMETA_WAIT); }
 static bool shown(void) { return pc_btmeta_known(&s_m); }   /* a title or the wait mark: the track layout */
 static void cover_done(bool ok, bool low_mem);
+static uint32_t cover_ver(void)
+{
+    if (!strcmp(s_m.title, PC_BTMETA_WAIT)) return NOW_COVER_WAIT;   /* TRACK_CHANGED, the answer not here yet */
+    return bt_meta_art(NULL, NULL) ? s_art_ver : 0;
+}
 static const char *cover_note(void);
 static void ops_follow(void)
 {
@@ -39,6 +46,7 @@ static void ops_follow(void)
     s_ops->no_art = !shown();                           /* no title: the phone's name in the middle, as before AVRCP */
     s_ops->cover_jpeg = shown() ? bt_meta_art : NULL;   /* a title without a cover: the page's default record */
     s_ops->cover_done = shown() ? cover_done : NULL;
+    s_ops->cover_ver = shown() ? cover_ver : NULL;
     s_ops->cover_note = shown() ? cover_note : NULL;
     s_ops->open_info = known() ? bt_meta_open_info : NULL;
 }
@@ -56,6 +64,7 @@ static void set_meta(const pc_btmeta_t *m)
     bool band = strcmp(s_m.title, m->title) || strcmp(s_m.artist, m->artist);   /* the title band and the layout come from these two */
     bool art_before = bt_meta_art(NULL, NULL);
     s_m = *m;
+    pc_btlyr_feed(&s_lyr, m);
     if (!m->title[0] && !m->artist[0] && !m->album[0] && !m->art[0]) printf("APP bt meta clear\n");
     else printf("APP bt meta title=%s artist=%s album=%s art=%s\n", s_m.title, s_m.artist, s_m.album, s_m.art[0] ? s_m.art : "-");
     if (band || art_before != bt_meta_art(NULL, NULL)) shown_changed();   /* the album, track and length show only on 詳細 (read when it opens) */
@@ -67,6 +76,7 @@ static void set_art(uint8_t *jpg, uint32_t len, const char *handle)
     if (s_jpg) heap_caps_free(s_jpg);
     s_jpg = jpg;
     s_jpg_len = jpg ? len : 0;
+    s_art_ver++;
     snprintf(s_art_hdl, sizeof s_art_hdl, "%s", jpg && handle ? handle : "");
     s_low = s_retried = false;
     if (s_retry) lv_timer_pause(s_retry);
@@ -155,6 +165,7 @@ void bt_meta_attach(const bt_meta_phone_t *p) { s_phone = p; }
 
 /* ---- readers ---- */
 const pc_btmeta_t *bt_meta_get(void) { return known() ? &s_m : NULL; }
+const pc_btlyr_t *bt_meta_lyrics(void) { return &s_lyr; }
 
 bool bt_meta_art(const uint8_t **jpg, uint32_t *len)
 {

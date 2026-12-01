@@ -40,6 +40,9 @@ const char *scr_tfcard_reason_text(const char *r)
     return T(S_READ_ERROR) /* Read error */;
 }
 
+/* a card that stopped responding looks like no card to these pages, and a reboot does not clear it (the card has no power switch of its own): say what does */
+const char *scr_tfcard_missing_text(void) { return BSP_LCD_ROUND ? T(S_NO_TF_CARD_HINT_ROUND) /* round: the card is inside; the board has a power switch */ : T(S_NO_TF_CARD_HINT) /* FakePod: power off fully, re-insert the card */; }
+
 void scr_tfcard_row_label(char *b, size_t n) { snprintf(b, n, "%s%s%s", T(S_CARD_CANNOT_BE_USED) /* Card unusable ( */, scr_tfcard_reason_text(sd_format_reason()), T(S_STR) /* ) */); }
 
 /* ---- the card page ---- */

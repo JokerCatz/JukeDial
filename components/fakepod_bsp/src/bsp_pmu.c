@@ -32,6 +32,8 @@ i2c_master_dev_handle_t bsp_pmu_dev(void)
 
 static esp_err_t rd(uint8_t reg, uint8_t *v) { return i2c_master_transmit_receive(s_dev, &reg, 1, v, 1, 30); }
 
+esp_err_t bsp_pmu_read(uint8_t reg, uint8_t *v) { return bsp_pmu_dev() ? rd(reg, v) : ESP_ERR_NOT_FOUND; }
+
 esp_err_t bsp_pmu_battery(pc_axp_t *out)
 {
     if (!bsp_pmu_dev()) return ESP_ERR_NOT_FOUND;

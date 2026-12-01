@@ -35,6 +35,8 @@ static struct {                               /* one struct > 8 B: libmain's .bs
     lv_obj_t *note;                           /* the owner's note under the cover (now_ops_t.cover_note: the phone's cover refused for low memory) */
     const char *note_txt;                     /* the text it shows (set only when it changes: no redraw per on_change) */
     bool req_jpeg;                            /* s_req is a cover_jpeg decode (its end is told to the owner) */
+    uint32_t ver;                             /* now_ops_t.cover_ver of the cover_jpeg picture shown or being decoded; 0: the default record */
+    bool held;                                /* the page shows a playing track of a source with cover_ver: while that number stays, only the words change */
 } s_cv;
 static bool s_stat;                           /* the square panel's static layout (now_fp.c, style A or B) is up instead of the rotating disc */
 static bool alive(void) { return s_stat || s_title; }
@@ -99,6 +101,7 @@ static void set_pixels(uint16_t *px) { set_pixels_n(px, S); }
 static uint16_t c565(uint32_t rgb) { return lv_color_to_u16(ui_c(rgb)); }
 static void show_default(void)                 /* no cover: a record in the theme's colours */
 {
+    printf("APP now cover default\n");
     const int n = s_stat && nowfp_cover_size() > S ? nowfp_cover_size() : S;   /* the static layout draws the record at the size of its cover box: no stretching */
     uint16_t *px = heap_caps_malloc((size_t)n * n * 2, MALLOC_CAP_SPIRAM);
     if (!px) { set_pixels(NULL); return; }
@@ -147,6 +150,7 @@ static void thumb_ready(uint32_t req, uint16_t *px, void *u)
     (void)u;
     if (req != s_req || !alive()) { if (px) heap_caps_free(px); return; }
     const now_ops_t *o = player_ctl_now();
+    if (!px) s_cv.ver = 0;                      /* not shown: the next change asks again (bt_meta's low-memory retry) */
     if (s_cv.req_jpeg && o && o->cover_done) o->cover_done(px != NULL, !px && thumb_svc_low_mem(req));   /* the owner keeps the honest state */
     note_refresh();
     if (px) { set_pixels(px); ask_big(); }
@@ -182,6 +186,17 @@ static void on_change(void)
     const bool playing = o && o->playing();
     if (playing) s_seen = true;
     now_leave_if_stopped();
+    const bool versioned = playing && !o->no_art && !album_on() && o->cover_ver;
+    const uint32_t ver = versioned ? o->cover_ver() : 0;
+    if (versioned && s_cv.held && (ver == s_cv.ver || ver == NOW_COVER_WAIT)) {    /* the same picture, or the same default record, under new words (a phone that sends lyrics as the title): the text follows; the picture and a decode under way stay */
+        note_refresh();
+        char t[300];
+        o->title(t, sizeof t);
+        if (s_stat) nowfp_set_title(t); else lv_label_set_text(s_title, t);
+        return;
+    }
+    s_cv.ver = 0;
+    s_cv.held = false;
     s_cv.req_jpeg = false;
     note_refresh();
     if (!playing) {
@@ -214,9 +229,10 @@ static void on_change(void)
     uint32_t off = 0, len = 0;
     const uint8_t *jpg;
     if (o->cover && o->cover(path, sizeof path, &off, &len)) s_req = thumb_svc_request_now(path, off, len, thumb_ready, NULL);
-    else if (o->cover_jpeg && o->cover_jpeg(&jpg, &len)) { s_req = thumb_svc_request_jpeg(jpg, len, thumb_ready, NULL); s_cv.req_jpeg = s_req != 0; }   /* the phone's cover art */
+    else if (o->cover_jpeg && o->cover_jpeg(&jpg, &len)) { s_req = thumb_svc_request_jpeg(jpg, len, thumb_ready, NULL); s_cv.req_jpeg = s_req != 0; s_cv.ver = s_req && ver != NOW_COVER_WAIT ? ver : 0; }   /* the phone's cover art */
     else s_req = 0;
     if (!s_req || !len) show_default();        /* chiptune, mp3 without an embedded picture (an image file next to it replaces the record when found), a phone track without cover art */
+    s_cv.held = versioned;
     s_rot = 0;
 }
 
@@ -238,7 +254,11 @@ void scr_now_tap(void)
 {
     if (!now_menu_open(s_root, NOW_MENU_COVER, open_viz, ui_pop)) ui_pop();   /* nothing playing: nothing to control */
 }
-static void open_next_page(void) { ui_push(&scr_viz, NULL); }   /* the nine-grid's 下一頁: cover -> spectrum (-> lyrics, scr_viz.c -> back here) */
+static void open_next_page(void)                   /* the nine-grid's 下一頁: cover -> spectrum (-> lyrics, scr_viz.c -> back here). The page chosen here is remembered: the next play and the next boot open on it */
+{
+    ui_push(&scr_viz, NULL);
+    if (ui_top() == &scr_viz && !album_now_mode() && !now_view_viz()) cfg_set_str("now_view", "viz");
+}
 static bool ng_passthru(void) { return album_on(); }
 static const ui_ng_set_t *const NG_SETS[] = { &UI_NG_PLAYMODE };   /* no seek op exists in the player (nothing seeks inside a track): the 快轉倒轉 set is left out */
 static const ui_ng_def_t NG_COVER = { .id = 0, .sets = NG_SETS, .n_sets = 1, .menu = scr_now_tap, .next_page = open_next_page, .passthru = ng_passthru };
@@ -336,6 +356,8 @@ static void destroy(void)
     s_title = NULL;
     s_cv.note = NULL;
     s_cv.note_txt = NULL;
+    s_cv.ver = 0;
+    s_cv.held = false;
     s_req = 0;
     s_cv.req_jpeg = false;
     if (s_px) { heap_caps_free(s_px); s_px = NULL; }

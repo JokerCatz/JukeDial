@@ -51,6 +51,11 @@ grep -q 'APP ring page=0/2 sel=0 center=歌曲' <<<"$out" || { fail fp_menu_cell
 grep -q 'APP ring page=1/2' <<<"$out" || fail fp_menu_next_cell
 san "$out" fp_menu_tap
 
+# no readable card: the menu's warning says what to try when a card IS in (the same warning shows for a card that stopped responding)
+out=$(SIM_FP=1 SIM_STATE="sd=0" $SIM --headless --root "$T/root" --cmd "screen on; @1; simtap 120 152; @0.3; simtap 120 152; @0.5; uistrip" 2>&1)
+{ grep -q 'APP strip shown=1' <<<"$out" && grep -a '^APP striptext ' <<<"$out" | grep -q 're-insert it, restart$'; }   # no card: no font file, so English here; the whole text fits the two lines (cut text ends in dots)
+[ $? = 0 ] || { EVID="$(grep -a 'TF\|APP strip' <<<"$out" | cut -c1-120 | tr '\n' '|')"; fail fp_no_card_hint; }
+san "$out" fp_no_card
 # the status strip: <= 2 lines over the bottom row; a message hides itself after 4 s; a new message renews it; a tap hides it and does nothing else; a warning stays
 out=$(run "uipush menu; uimsg first; uistrip; @3; uimsg second; @3; uistrip; @1.5; uistrip")
 mapfile -t s < <(grep -o 'APP strip shown=[01]' <<<"$out" | sed 's/.*=//')

@@ -15,6 +15,7 @@ bool font_has_cjk(void);
 const lv_font_t *font_unscii8_xn(int n);   /* lv_font_unscii_8 with every pixel drawn n x n (1..4), hard edges: the page bubble (2), the quick-settings numbers (3) */
 const lv_font_t *font_icon(int px);   /* ui-icon.ttf at px (icons.def; NULL without the file); inside text the icons come from the normal fonts' chain, see icons_gen.h */
 bool font_has_icons(void);
+void font_src_text(char *out, size_t cap);   /* "ui-tc.ttf=flash ..." : where each UI font came from (the diagnostics record) */
 /* the language of cfg "lang" (i18n.h): T(S_xxx) = zh-TW, 簡中 or en from the generated arrays; en when no CJK font loaded */
 static inline const char *T(i18n_id_t id) { return i18n_str(id); }
 static inline const char *T_RAW(const char *zh, const char *en) { return i18n_raw(zh, en); }   /* not a plain literal pair (tools/gen/i18n_gen.py counts them) */

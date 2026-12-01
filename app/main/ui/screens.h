@@ -48,6 +48,7 @@ extern const ui_screen_t scr_cardtest;   /* Card diagnostics (cardtest): arg NUL
 extern const ui_screen_t scr_ratetest;  /* Sample rate test (hires T11): arg NULL; starts the test on create, leaves it on destroy / suspend */
 extern const ui_screen_t scr_tfcard;      /* Memory card (cardfmt): the card's state in plain words, Format card... when it may be formatted, 說明; arg NULL */
 extern const ui_screen_t scr_tfcardfmt;   /* the format flow (warning, code pad, armed tap, progress, result); arg NULL; only scr_tfcard opens it */
+const char *scr_tfcard_missing_text(void);     /* the warning of a page that needs the card when none can be read (absent, or in and not responding): what to try */
 void scr_tfcard_row_label(char *b, size_t n);   /* "Card unusable (<reason>)": the settings row's text */
 void scr_tfcard_cmd(const char *args);    /* console "cardfmt [open|row|continue|arm]" */
 void clock_alarm_tap(int row);              /* console "alarm tap N": a click on row N of the alarm page (on top) */

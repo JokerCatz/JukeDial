@@ -10,6 +10,10 @@
 #include "esp_timer.h"
 #include "misc/cache/instance/lv_image_cache.h"
 #include "audio_svc.h"
+#include "album_view.h"
+#include "bt_meta.h"
+#include "cfg.h"
+#include "diag_svc.h"
 #include "lowmem.h"
 #include "now_menu.h"
 #include "pc/pc_lowmem.h"
@@ -34,6 +38,7 @@
  * it are marked VIZ_STEREO (drawn_kind, stereo_kind, the phase case in tick). */
 #define VIZ_STEREO 1
 #define TICK_MS 33
+#define NG_FRAME_US 95000    /* under the nine-grid's labels: about 10 pictures a second (every third tick). Enough to try a look out, and the LVGL task keeps its time for the touch */
 
 /* big or rarely-touched state lives in PSRAM: the renderer's memory (1.3 KB) and, per page, the picture (340 x 340 x 2 = 231200 bytes) and the ring map (254126 bytes) */
 EXT_RAM_BSS_ATTR static pc_vd_t s_d;
@@ -164,7 +169,9 @@ static void set_title(void)                            /* the one text of the to
     if (!s_title) return;
     const now_ops_t *o = player_ctl_now();
     char t[300];
+    const pc_btlyr_t *bl = o && o->src == NOW_SRC_BT && cur_kind() == PC_VD_LYRICS ? bt_meta_lyrics() : NULL;
     if (!o || !o->playing()) snprintf(t, sizeof t, "%s", T(S_STOPPED_2) /* Stopped */);   /* the cover page's text */
+    else if (bl && bl->n && bl->artist[0]) snprintf(t, sizeof t, "%s", bl->artist);   /* the phone's title lines are the lyrics below: the artist heads them */
     else o->title(t, sizeof t);
     lv_label_set_text(s_title, t);
 }
@@ -179,9 +186,13 @@ static void title_show(void)
 static void on_change(void)
 {
     const now_ops_t *o = player_ctl_now();
-    if (o && o->playing()) s_changed_ms = esp_timer_get_time() / 1000;   /* the bars rest a moment after a new track (stop: they fall at once) */
+    if (o && o->playing() && o->src != NOW_SRC_BT) s_changed_ms = esp_timer_get_time() / 1000;   /* the bars rest a moment after a new track (stop: they fall at once). Not over Bluetooth: a phone may change the title with every lyric line, and a cover decode already rests them (thumb_svc_busy) */
+    /* Bluetooth lyrics: the header is the artist, so a new line of the same song leaves its text alone and does not bring it back */
+    const bool bt_lyr = o && o->src == NOW_SRC_BT && cur_kind() == PC_VD_LYRICS && bt_meta_lyrics()->n && s_title;
+    EXT_RAM_BSS_ATTR static char was[PC_BTMETA_TEXT];
+    if (bt_lyr) snprintf(was, sizeof was, "%s", lv_label_get_text(s_title));
     set_title();
-    title_show();
+    if (!bt_lyr || strncmp(was, lv_label_get_text(s_title), sizeof was - 1)) title_show();
     if (s_prev_hook) s_prev_hook();                    /* the cover page underneath still keeps its own state */
 }
 
@@ -225,8 +236,26 @@ static const char *lyrics_audio(char *b, size_t n)
     return o && o->src == NOW_SRC_MP3 ? b : "";
 }
 
+/* speaker mode: no .lrc, but a phone may send its lyrics as the title, one line at a time (bt_meta_lyrics keeps them): the current one in the middle, the ones before above it. A phone without car lyrics shows its song title here */
+EXT_RAM_BSS_ATTR static uint32_t s_btl_seq;
+static void bt_lyrics_tick(void)
+{
+    const pc_btlyr_t *l = bt_meta_lyrics();
+    s_lrc_for[0] = 0;                                  /* a local song afterwards reads its file again */
+    s_lrc_err = PC_LRC_E_ARG;
+    s_lrc.n = 0;
+    if (!s_lyr || (s_lrc_idx == -4 && s_btl_seq == l->seq)) return;
+    s_lrc_idx = -4;
+    s_btl_seq = l->seq;
+    if (!l->n) { ui_lyrics_note(s_lyr, T(S_NO_LYRICS)); return; }
+    const char *t[5] = { l->line[0], l->line[1], l->line[2], NULL, NULL };
+    ui_lyrics_set(s_lyr, t);
+}
+
 static void lyrics_tick(void)
 {
+    const now_ops_t *o = player_ctl_now();
+    if (o && o->src == NOW_SRC_BT) { bt_lyrics_tick(); return; }
     const char *audio = lyrics_audio(s_lrc_cur, sizeof s_lrc_cur);
     if (strcmp(audio, s_lrc_for)) lyrics_load(audio);
     if (!s_lyr) return;
@@ -264,9 +293,11 @@ static void apply(void)
         s_live = true;
         s_lrc_idx = -2;                                /* the next tick sets the text */
         set_stereo(false);
+        set_title();
         return;
     }
     lyrics_view(0);                                    /* any other kind: the lyrics view goes */
+    set_title();                                       /* leaving the lyrics: the header is the title again */
     if (is_vk(k)) {                                    /* voices, rows and roll only while the source has voices; else the bars stand in (the stored setting stays) */
         pc_voices_t v;
         const int n = audio_svc_voices(&v);
@@ -398,11 +429,12 @@ static void ring_gone(void) { s_notrack = false; title_show(); }   /* the lines 
 static void leave_page(void) { ui_pop(); }
 static void style_from_menu(void);
 static bool playing_ring(void) { return now_menu_open(s_root, NOW_MENU_VIZ, style_from_menu, leave_page); }   /* false: nothing is playing */
-/* the Back cell: opened from the playing ring -> back to it (its 4 s start again); opened directly -> leave the page */
+/* the Back cell (the up flick). The square panel: every menu goes, the page stays with the new style. The round board: opened from the playing ring -> back to it (its 4 s start again); opened directly -> leave the page */
 static void ring_back(void)
 {
     const bool from_menu = s_from_menu;
     ui_axis_ring_close(false);
+    if (SQUARE) return;
     if (!from_menu) ui_pop();
     else playing_ring();
 }
@@ -561,6 +593,13 @@ static void tap(void)
 }
 void scr_viz_tap(void) { if (ui_top() == &scr_viz) tap(); }
 
+static void viz_diag(const float raw[64], const lv_area_t *a)   /* one analysed frame for the diagnostics record */
+{
+    static const char *const KIND[PC_VD_KINDS] = { [PC_VD_BARS] = "bars", [PC_VD_RING] = "ring", [PC_VD_FALL] = "fall" };
+    const diag_view_t v = { .kind = KIND[s_kind] ? KIND[s_kind] : "other", .var = s_var, .zoom = s_zoom, .w = s_dsc.header.w, .h = s_dsc.header.h, .floor_db = (int)s_floor };
+    diag_viz_frame(&v, raw, s_kind == PC_VD_FALL ? NULL : s_level, a ? a->x1 : 0, a ? a->y1 : 0, a ? a->x2 : -1, a ? a->y2 : -1);
+}
+
 static void tick(lv_timer_t *t)
 {
     (void)t;
@@ -573,12 +612,17 @@ static void tick(lv_timer_t *t)
     s_was_on = on;
     if (s_title && !OPEN && !ui_axis_hinting(&RING) && now_ms >= s_title_until_ms && s_img && lowmem_level() < PC_LOWMEM_STILL)
         lv_obj_add_flag(s_title, LV_OBJ_FLAG_HIDDEN);   /* the low-memory still page (title and back only) keeps it */
+    if (s_title && SQUARE) {                          /* the nine-grid's labels are up: its own band names things, the title line would run through the top row */
+        if (ui_ninegrid_shown()) lv_obj_add_flag(s_title, LV_OBJ_FLAG_HIDDEN);
+        else if (now_ms < s_title_until_ms && !OPEN && !ui_axis_hinting(&RING)) lv_obj_remove_flag(s_title, LV_OBJ_FLAG_HIDDEN);
+    }
     if (!s_live) return;
     /* the tap runs only while the picture is seen: on top, screen on, enough RAM (covered page: tap off, timer keeps running and does nothing) */
     bool seen = ui_screen_on() && lowmem_level() < PC_LOWMEM_STILL && ui_top() == &scr_viz;
     set_stereo(seen && stereo_kind(s_kind) && !s_st_fail);
     if (!seen || ui_visual_paused(s_root)) return;       /* a popup ring open over the picture (the page stays on top): freeze on the last frame, no FFT, no draw; the audio tap above is not touched */
     if (s_kind == PC_VD_LYRICS) { lyrics_tick(); return; }   /* text, set when the line changes: no picture, no pacing */
+    if (ui_ninegrid_shown() && esp_timer_get_time() - s_last_us < NG_FRAME_US) return;   /* the labels are up: slowed down (the movement follows the time passed) */
     pc_voices_t v;
     int vn = 0;
     if (is_vk(cur_kind())) {                  /* a chip track starting or stopping, or a changed voice count, re-applies the picture (voices <-> bars, no black frame) */
@@ -590,7 +634,8 @@ static void tick(lv_timer_t *t)
         }
     }
     if (!pc_viz_should_draw(thumb_svc_busy(), esp_timer_get_time() / 1000, s_changed_ms, power_svc_state() == PC_PWR_BATT, s_tick++)) return;
-    float bars[64];
+    float bars[64], raw[64];
+    bool dg = false;
     int64_t now = esp_timer_get_time();
     float dt = s_last_us ? (float)(now - s_last_us) / 1e6f : TICK_MS / 1000.0f;
     s_last_us = now;
@@ -611,7 +656,14 @@ static void tick(lv_timer_t *t)
         wn = audio_svc_wave(s_wave, WAVE_N);
         if (wn <= 0) { memset(s_wave, 0, sizeof s_wave); wn = WAVE_N; }   /* no tap ring: the line settles flat all the same */
     } else {
-        audio_svc_spectrum_db(s_floor, bars);
+        dg = diag_on();                                  /* the diagnostics record wants the levels before the floor: asked against -90 dB, then cut to the page's floor here (the same picture) */
+        audio_svc_spectrum_db(dg ? -90.0f : s_floor, bars);
+        if (dg)
+            for (int i = 0; i < 64; i++) {
+                raw[i] = bars[i];
+                const float v = (raw[i] * 90.0f - 90.0f - s_floor) / -s_floor;
+                bars[i] = raw[i] <= 0.0f || v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+            }
         if (s_kind != PC_VD_FALL) pc_viz_follow(bars, 64, dt, s_level, s_peak, s_hold);   /* the waterfall shows the raw bars: it is its own memory */
     }
     int64_t t0 = esp_timer_get_time();
@@ -628,7 +680,7 @@ static void tick(lv_timer_t *t)
     }
     uint32_t du = (uint32_t)(esp_timer_get_time() - t0);
     s_dn++; s_dsum += du; if (du > s_dmax) s_dmax = du;
-    if (r.w <= 0) return;
+    if (r.w <= 0) { if (dg) viz_diag(raw, NULL); return; }
     lv_area_t o, a;
     lv_obj_get_coords(s_img, &o);                      /* screen coordinates */
     a.x1 = o.x1 + r.x; a.y1 = o.y1 + r.y; a.x2 = a.x1 + r.w - 1; a.y2 = a.y1 + r.h - 1;
@@ -638,56 +690,130 @@ static void tick(lv_timer_t *t)
         a.y1 = (cy2 + (2 * a.y1 - cy2) * s_zoom / 256) / 2 - 2; a.y2 = (cy2 + (2 * (a.y2 + 1) - cy2) * s_zoom / 256) / 2 + 2;
     }
     lv_obj_invalidate_area(s_img, &a);
+    if (dg) viz_diag(raw, &a);
 }
 
 /* ---- the square panel's nine-grid (ui_ninegrid.c): its sets and 下一頁 use the page's own state and setters; nothing new in the picture code ---- */
-EXT_RAM_BSS_ATTR static int s_ng_saved1;   /* (stored +1: 0 = none, PSRAM, no internal .data) */
-#define s_ng_saved (s_ng_saved1 - 1)
-//                          /* the kind that was on before 下一頁 switched to the lyrics (given back when the page leaves them), -1 none */
+/* the kind that was on before 下一頁 switched to the lyrics (given back when the page leaves them) is cfg viz_back, stored +1 (0 = none): a reboot on the lyrics page keeps it */
+static void ng_back_set(int v) { if (cfg_int("viz_back", 0) != v) cfg_set_int("viz_back", v); }
 static bool lyrics_ok(void)                            /* the playing track has a readable .lrc */
 {
+    const now_ops_t *o = player_ctl_now();
+    if (o && o->src == NOW_SRC_BT) return bt_meta_lyrics()->n >= 2;   /* a second title for the same song: the phone sends lyrics */
     const char *audio = lyrics_audio(s_lrc_cur, sizeof s_lrc_cur);
     if (!audio[0]) return false;
     if (strcmp(audio, s_lrc_for)) lyrics_load(audio);
     return s_lrc_err == PC_LRC_OK;
 }
-static void ng_kind(int d)                             /* the kind axis by one, the way the style ring walks it */
+/* The nine-grid's sets: between them they walk every look; the style ring stays the way to set one thing directly. Each set is offered only for the
+ * kinds it changes (the waveform and the phase picture are drawn in the theme's own ink: no colour band; the lyrics are text). var_kind(): the kind really drawn. */
+static void ng_style(int d)                            /* every kind x variation as one list, the lyrics left out (下一頁 goes there); on the lyrics page: its own layouts */
 {
     pc_vd_kind_t list[PC_VD_KINDS];
-    const int cnt = kind_list(list);
-    int cur = -1;
-    for (int i = 0; i < cnt; i++) if (list[i] == ui_viz_kind()) cur = i;
-    if (cur < 0) cur = d > 0 ? -1 : cnt;
-    s_ng_saved1 = 0;
-    scr_viz_set_kind(list[pc_wrapi(cur + d, cnt)]);
+    int cnt = kind_list(list);
+    const pc_vd_kind_t now = var_kind();
+    if (now == PC_VD_LYRICS) { list[0] = PC_VD_LYRICS; cnt = 1; }
+    else { int m = 0; for (int i = 0; i < cnt; i++) if (list[i] != PC_VD_LYRICS) list[m++] = list[i]; cnt = m; }
+    int total = 0, at = 0;
+    for (int i = 0; i < cnt; i++) { if (list[i] == now) at = total + var_of(now); total += pc_vd_variants(list[i]); }
+    int want = pc_wrapi(at + d, total), i = 0;
+    while (want >= pc_vd_variants(list[i])) want -= pc_vd_variants(list[i++]);
+    if (list[i] != now) ng_back_set(0);                /* another kind chosen by hand: nothing to give back any more */
+    ui_viz_var_set(list[i], want);
+    scr_viz_set_kind(list[i]);
 }
-static void ng_kind_prev(void) { ng_kind(-1); }
-static void ng_kind_next(void) { ng_kind(1); }
 static void ng_ramp(int d)
 {
     ui_viz_ramp_set((pc_ramp_t)pc_wrapi((int)ui_viz_ramp() + d, PC_RAMP_COUNT));
     if (OPEN) s_wr = ui_viz_ramp();
     if (s_live && s_kind != PC_VD_LYRICS) pc_vd_set_colors(&s_d, cur_ramp(), ui_theme());
 }
-static void ng_ramp_prev(void) { ng_ramp(-1); }
-static void ng_ramp_next(void) { ng_ramp(1); }
+static bool thin_line(void) { return var_kind() == PC_VD_BARS && var_of(PC_VD_BARS) == 3; }   /* the one variation with no caps */
+static void ng_map(int d)                              /* the four colourings with the falling caps, then the four without; the thin line: the four colourings only */
+{
+    const bool line = thin_line();
+    const int n = line ? PC_VD_MAPS : 2 * PC_VD_MAPS, at = (int)ui_viz_map() + (line || ui_viz_peaks() ? 0 : PC_VD_MAPS), to = pc_wrapi(at + d, n);
+    scr_viz_set_map((pc_vd_map_t)(to % PC_VD_MAPS));
+    if (!line) scr_viz_set_peaks(to < PC_VD_MAPS);
+}
+static void ng_barw(int d)
+{
+    const int w = BARW[pc_wrapi(index_of(BARW, ui_viz_bar_w()) + d, 3)];
+    ui_viz_bar_w_set(w);
+    s_barw = w;                                        /* read by every frame; the bars redraw whole on the next one */
+}
+static void ng_order(int d)                            /* order x gap, as the style ring walks them */
+{
+    const int to = pc_wrapi(ordgap_index(ui_viz_order(), ui_viz_ring_gap()) + d, 9);
+    scr_viz_set_order((pc_vd_order_t)(to % 3));
+    if (GAPS[to / 3] != ui_viz_ring_gap()) scr_viz_set_ring_gap(GAPS[to / 3]);
+}
+static void ng_floor(int d)
+{
+    const int f = FLOOR_DB[pc_wrapi(index_of(FLOOR_DB, (int)ui_viz_floor_db()) + d, 3)];
+    ui_viz_floor_set(f);
+    s_floor = (float)f;
+}
+static void ng_zoom(int d)                             /* 大小: zoomed / original; the waterfall (never zoomed) has its own full / boxed */
+{
+    (void)d;
+    if (var_kind() == PC_VD_FALL) scr_viz_set_fall_full(!ui_viz_fall_full());
+    else scr_viz_set_zoom(!ui_viz_zoom());
+}
+#define NG_PAIR(f) static void f##_prev(void) { f(-1); } static void f##_next(void) { f(1); }
+NG_PAIR(ng_style) NG_PAIR(ng_ramp) NG_PAIR(ng_map) NG_PAIR(ng_barw) NG_PAIR(ng_order) NG_PAIR(ng_floor) NG_PAIR(ng_zoom)
+
+static bool ok_ramp(void) { const pc_vd_kind_t k = var_kind(); return k != PC_VD_SCOPE && k != PC_VD_PHASE && k != PC_VD_LYRICS; }
+static bool ok_map(void) { return pc_vd_kind_has_map(var_kind()); }
+static bool ok_barw(void) { return var_kind() == PC_VD_BARS; }
+static bool ok_order(void) { return var_kind() == PC_VD_RING; }
+static bool ok_floor(void) { const pc_vd_kind_t k = var_kind(); return k == PC_VD_BARS || k == PC_VD_RING || k == PC_VD_FALL; }
+static bool ok_zoom(void) { const pc_vd_kind_t k = var_kind(); return (k != PC_VD_FALL || PC_VD_ROUND_SCREEN) && k != PC_VD_PHASE && k != PC_VD_LYRICS; }
+
+static const char *val_style(void)
+{
+    EXT_RAM_BSS_ATTR static char b[64];
+    const pc_vd_kind_t k = var_kind();
+    snprintf(b, sizeof b, "%s%s%s", ui_viz_kind_label(k), T(S_STR_6) /* ・ */, pc_vd_var_label(k, var_of(k), !i18n_zh()));
+    return b;
+}
+static const char *val_ramp(void) { return axis_value(2); }          /* the values are the style ring's own words */
+static const char *val_map(void) { return thin_line() ? pc_vd_map_label(cur_map(), !i18n_zh()) : axis_value(3); }
+static const char *val_own(void) { return axis_value(4); }
+static const char *val_floor(void) { return axis_value(5); }
+static const char *val_zoom(void) { return axis_value(var_kind() == PC_VD_FALL ? 4 : AX_SIZE); }
+
 static const char *ng_name_style(void) { return T(S_STYLE_2) /* Style */; }
 static const char *ng_prev_style(void) { return T(S_NG_PREV_STYLE) /* Prev style */; }
 static const char *ng_next_style(void) { return T(S_NG_NEXT_STYLE) /* Next style */; }
-static const char *ng_name_colour(void) { return T(S_NG_COLOURS) /* Colours */; }
-static const char *ng_prev_colour(void) { return T(S_NG_PREV_COLOUR) /* Prev colours */; }
-static const char *ng_next_colour(void) { return T(S_NG_NEXT_COLOUR) /* Next colours */; }
-static const ui_ng_set_t NG_STYLE = { .name = ng_name_style, .left = { ng_prev_style, ng_kind_prev, UI_ICON_L_MINUS }, .right = { ng_next_style, ng_kind_next, UI_ICON_L_PLUS } };
-static const ui_ng_set_t NG_COLOUR = { .name = ng_name_colour, .left = { ng_prev_colour, ng_ramp_prev, UI_ICON_L_MINUS }, .right = { ng_next_colour, ng_ramp_next, UI_ICON_L_PLUS } };
-static const ui_ng_set_t *const NG_SETS[] = { &NG_STYLE, &NG_COLOUR, &UI_NG_PLAYMODE };
+static const char *ng_name_ramp(void) { return T(S_COLOUR_2) /* Colour band */; }
+static const char *ng_name_map(void) { return T(S_MAP) /* Colouring */; }
+static const char *ng_name_barw(void) { return T(S_BAR_WIDTH) /* Bar width */; }
+static const char *ng_name_order(void) { return T(S_ORDER_2) /* Layout */; }
+static const char *ng_name_floor(void) { return T(S_SENSITIVITY) /* Sensitivity */; }
+static const char *ng_name_zoom(void) { return T(S_SIZE_2) /* Size */; }
+static const char *ng_prev_one(void) { return T(S_NG_PREV_ONE) /* Prev */; }
+static const char *ng_next_one(void) { return T(S_NG_NEXT_ONE) /* Next one */; }
+#define NG_SIDES(f, p, n) .left = { p, f##_prev, UI_ICON_L_MINUS }, .right = { n, f##_next, UI_ICON_L_PLUS }
+#define NG_VALUE_SET(id, f, ok, val, nm) static const ui_ng_set_t id = { .name = nm, NG_SIDES(f, ng_prev_one, ng_next_one), .applies = ok, .value = val }
+static const ui_ng_set_t NG_STYLE = { .name = ng_name_style, NG_SIDES(ng_style, ng_prev_style, ng_next_style), .value = val_style };
+NG_VALUE_SET(NG_RAMP, ng_ramp, ok_ramp, val_ramp, ng_name_ramp);
+NG_VALUE_SET(NG_MAP, ng_map, ok_map, val_map, ng_name_map);
+NG_VALUE_SET(NG_BARW, ng_barw, ok_barw, val_own, ng_name_barw);
+NG_VALUE_SET(NG_ORDER, ng_order, ok_order, val_own, ng_name_order);
+NG_VALUE_SET(NG_FLOOR, ng_floor, ok_floor, val_floor, ng_name_floor);
+NG_VALUE_SET(NG_ZOOM, ng_zoom, ok_zoom, val_zoom, ng_name_zoom);
+static const ui_ng_set_t *const NG_SETS[] = { &NG_STYLE, &NG_RAMP, &NG_MAP, &NG_BARW, &NG_ORDER, &NG_FLOOR, &NG_ZOOM, &UI_NG_PLAYMODE };
 static void ng_next_page(void)                         /* spectrum -> lyrics (when the track has them) -> cover (the page below) */
 {
-    if (ui_viz_kind() != PC_VD_LYRICS && lyrics_ok()) { s_ng_saved1 = (int)ui_viz_kind() + 1; scr_viz_set_kind(PC_VD_LYRICS); return; }
-    if (ui_viz_kind() == PC_VD_LYRICS && s_ng_saved >= 0) { const pc_vd_kind_t k = (pc_vd_kind_t)s_ng_saved; s_ng_saved1 = 0; ui_viz_kind_set(k); }   /* the stored kind is the one the owner chose */
+    if (ui_viz_kind() != PC_VD_LYRICS && lyrics_ok()) { ng_back_set((int)ui_viz_kind() + 1); scr_viz_set_kind(PC_VD_LYRICS); return; }
+    const int back = cfg_int("viz_back", 0) - 1;
+    if (ui_viz_kind() == PC_VD_LYRICS && back >= 0 && back < PC_VD_KINDS) { ng_back_set(0); ui_viz_kind_set((pc_vd_kind_t)back); }   /* the stored kind is the one the owner chose */
+    if (now_view_viz()) cfg_set_str("now_view", "cover");   /* back to the cover by 下一頁: remembered as the page */
     ui_pop();
 }
 static bool ng_open(void) { return OPEN; }             /* the style ring is open: a tap is the ring's own */
-static const ui_ng_def_t NG_VIZ = { .id = 1, .sets = NG_SETS, .n_sets = 3, .menu = tap, .next_page = ng_next_page, .passthru = ng_open };
+static const ui_ng_def_t NG_VIZ = { .id = 1, .sets = NG_SETS, .n_sets = 8, .menu = tap, .next_page = ng_next_page, .passthru = ng_open, .live = true };
 
 static void create(lv_obj_t *p, void *arg)
 {
@@ -704,7 +830,7 @@ static void create(lv_obj_t *p, void *arg)
     s_from_menu = false;
     s_was_top = true;
     s_was_on = true;
-    if (SQUARE) { s_ng_saved1 = 0; ui_ninegrid_attach(p, &NG_VIZ, true); }   /* the square panel: a tap shows the nine-grid, its 選單 zone is the tap below */
+    if (SQUARE) ui_ninegrid_attach(p, &NG_VIZ, true);    /* the square panel: a tap shows the nine-grid, its 選單 zone is the tap below */
     else ui_page_tap(p, tap);
     memset(s_level, 0, sizeof s_level);
     memset(s_peak, 0, sizeof s_peak);
@@ -734,6 +860,7 @@ static void create(lv_obj_t *p, void *arg)
 
 static void destroy(void)
 {
+    diag_viz_flush("leave");
     if (player_ctl_on_change == on_change) player_ctl_on_change = s_prev_hook;
     s_prev_hook = NULL;
     s_live = false;

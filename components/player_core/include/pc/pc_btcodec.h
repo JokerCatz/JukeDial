@@ -21,6 +21,12 @@ pc_btc_enc_t pc_btc_encoder(pc_btc_t c);
  * ldacBT_assert_mtu) at every bit rate, so a lower LDAC rate does not help; aptX packets shrink to the MTU. */
 #define PC_LDAC_MTU_MIN 679
 bool pc_btc_fits_mtu(pc_btc_t c, int mtu);
+/* the AAC bit rate for a link: one frame (1024 samples) goes in one packet and the stack does not fragment it, so the
+ * average frame takes at most 80 % of pkt_max (the frame bytes a packet has room for); never above 256k or the sink's
+ * negotiated ceiling peer_bps (0 = not told), never below PC_AAC_MIN_BPS; whole kbit. */
+#define PC_AAC_MAX_BPS 256000
+#define PC_AAC_MIN_BPS 64000
+int pc_aac_bitrate(uint32_t rate, int pkt_max, uint32_t peer_bps);
 
 /* ---- LDAC ---- */
 /* quality levels the player uses, best first: 990 / 660 / 492 / 330 kbps at 48 kHz (909 / 606 / 452 / 303 at

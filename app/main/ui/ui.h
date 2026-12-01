@@ -74,6 +74,7 @@ bool ui_screen_on(void);                                 /* backlight on: animat
 void ui_push_message(const char *text);                  /* round glass: a message page (2.5 s, a tap leaves); square panel: the status strip over the bottom row (4 s, a tap hides it and nothing else) */
 void ui_push_warning(const char *text);                  /* as a message, but on the square panel the strip stays until it is tapped (the round glass: the same page as a message) */
 bool ui_strip_shown(void);                               /* square panel: the status strip is up (console "ui strip") */
+const char *ui_strip_text(void);                         /* simulator only (console "uistrip") */
 void ui_fps_stat(void);                                /* console uistat: frame times since the last call */
 typedef struct { uint32_t n, avg_us, max_us, areas_x100, px_avg; } ui_frames_t;
 void ui_fps_read(ui_frames_t *out);                    /* the same numbers as ui_fps_stat prints, read and reset (the instrument's inst uistat) */

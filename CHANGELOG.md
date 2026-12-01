@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026.12.01 — fixes from the first user reports
+
+Fixed, tested in the simulator and on the host only (not yet confirmed on a device with the reporter's headset or phone):
+- Bluetooth headphones with a small packet size could play almost nothing over AAC: the AAC bit rate now fits one packet, and a frame that still does not fit is dropped at playing speed.
+- Speaker mode with a phone that sends its lyrics as the song title: the playing page no longer rebuilds for every line, and the spectrum page no longer pauses for 1.5 s at every line.
+- The released images had no icon font (ui-icon.ttf): the built-in font pack now holds all four UI fonts.
+- The "no TF card" warning now says what to try when a card is in but not read (FakePod: power off fully, re-insert, power on; round board: switch off and on). A card that stopped responding is not cleared by a reboot.
+- FakePod, spectrum page: after picking a style, one upward swipe now closes every menu and the page stays with the new style (it used to take two swipes, and the second one went back to the cover). Next page of the nine-grid goes back to the cover. The round board is unchanged.
+- FakePod, spectrum page: the nine-grid now reaches every look. Its sets are Style (every variation of every kind, 18, more with chip music), Colour band, Colouring (with or without the falling caps), Bar width, the ring's Layout, Sensitivity, Size and Play mode; only the sets that change the picture on screen are offered, and the strip above the middle row says the current value. The spectrum keeps moving under the labels (about 10 pictures a second) and the cells are a checkerboard it shows through. The style ring stays the way to set one thing directly. The cover page and the round board are unchanged.
+
+New:
+- Speaker mode lyrics: on the lyrics page, the lines the phone sends as the song title are shown as lyrics, the current one in the middle and earlier ones above it; the artist field heads the page. A phone without this "car lyrics" function shows the song title there. The next line cannot be shown (the phone does not send it).
+- FakePod: the page chosen with the nine-grid's next-page cell (spectrum, lyrics or cover) is remembered for the next play and the next start. The full-cover page shows one small line with the format, bit depth and sample rate (local files).
+- A diagnostics log for problems that only show on a user's device (Settings, Advanced, off by default): it goes to `_player/logs/diag.txt` on the card (and the serial port): the player and output state, the FakePod's power chip registers (read only), the headset's codec negotiation and, while LDAC or aptX streams, what was sent, lost and not sent (every 30 s and at the end), a summary of the spectrum page (the highest level of each band, the left and right input levels, the area redrawn), and the file names of local songs. No Bluetooth addresses or device names, no phone titles or lyrics, no Wi-Fi data. The card is written about once a minute at most (a pause or stop may write sooner, never within 10 s).
+
+Not resolved: noise on the wired output while charging over USB (cause unknown), part of the spectrum missing on one FakePod (not reproduced), a headset that reports "MTU too small" for LDAC (waiting for its log). The playing position is still not kept across a power-off.
+
 ## 2026.11.22 — first public release
 
 JukeDial is a pocket music player and desk gadget for the ESP32-S31 (ESP-IDF v6.1, LVGL 9.5). Versions are dates (`version.txt`).

@@ -30,6 +30,15 @@ pc_btc_enc_t pc_btc_encoder(pc_btc_t c)
     return PC_ENC_NONE;
 }
 
+int pc_aac_bitrate(uint32_t rate, int pkt_max, uint32_t peer_bps)
+{
+    int64_t br = (int64_t)(pkt_max > 0 ? pkt_max : 0) * 80 / 100 * 8 * rate / 1024;
+    if (br > PC_AAC_MAX_BPS) br = PC_AAC_MAX_BPS;
+    if (peer_bps && br > (int64_t)peer_bps) br = peer_bps;
+    br -= br % 1000;
+    return br < PC_AAC_MIN_BPS ? PC_AAC_MIN_BPS : (int)br;
+}
+
 bool pc_btc_fits_mtu(pc_btc_t c, int mtu)
 {
     switch (c) {

@@ -11,4 +11,5 @@
 esp_err_t bsp_co5300_new(esp_lcd_panel_io_handle_t io, int reset_gpio, int x_gap, esp_lcd_panel_handle_t *out);
 /* A command with parameters through the same framing (brightness 0x51, display on / off 0x29 / 0x28, NOP 0x00). */
 esp_err_t bsp_co5300_cmd(esp_lcd_panel_handle_t panel, uint8_t cmd, const uint8_t *data, size_t n);
+uint32_t bsp_co5300_errors(void);   /* tx_color calls that failed, since boot (never cleared) */
 void bsp_co5300_flush_stat(void);   /* night3 D: one APP lcdflush line (the flush counters since the last call), then cleared */

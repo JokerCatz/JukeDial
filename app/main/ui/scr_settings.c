@@ -10,6 +10,7 @@
 #include "bsp/bsp_display.h"
 #include "cfg.h"
 #include "cpu_clock.h"
+#include "diag_svc.h"
 #include "font.h"
 #include "i18n.h"
 #include "rate_test.h"
@@ -32,7 +33,7 @@
 #include "pc/pc_speed.h"
 
 enum { R_SLEEP, R_AUTOOFF, R_THEME, R_STYLE, R_NOWFP, R_COVERS, R_BRIGHT, R_HAPTIC, R_TOYSFX, R_BTAUDIO, R_WIRED,   /* BTAUDIO: two groups, each its own page (the wired ceiling / hard limit moved into R_WIRED) */
-       R_XFADE, R_AMIGA, R_RATETEST, R_CARDTEST, R_WIFI, R_USB, R_REBOOT, R_RESCAN, R_LANG, R_ROTATE, R_EXPERIMENTAL, R_CPUCLK, R_TOUR, R_TIME, R_N };
+       R_XFADE, R_AMIGA, R_RATETEST, R_CARDTEST, R_WIFI, R_USB, R_REBOOT, R_RESCAN, R_LANG, R_ROTATE, R_EXPERIMENTAL, R_CPUCLK, R_TOUR, R_TIME, R_DIAG, R_N };
 static lv_obj_t *s_rows[R_N], *s_col;
 EXT_RAM_BSS_ATTR static lv_obj_t *s_card;         /* Card unusable (cardfmt): the first row, only while the card may be formatted; PSRAM (no internal RAM) */
 static const int SLEEP_STEPS[] = { 0, 15, 30, 60, 90 };
@@ -43,7 +44,7 @@ static const char *const ROW_ICON[R_N] = {
     [R_SLEEP] = UI_ICON_L_MOON, [R_THEME] = UI_ICON_L_THEME, [R_STYLE] = UI_ICON_L_STYLE, [R_NOWFP] = UI_ICON_L_DISC, [R_COVERS] = UI_ICON_L_PHOTO, [R_BRIGHT] = UI_ICON_L_BRIGHT,
     [R_HAPTIC] = UI_ICON_L_VIBRATE, [R_TOYSFX] = UI_ICON_L_TOYSFX, [R_BTAUDIO] = UI_ICON_L_BLUETOOTH, [R_WIRED] = UI_ICON_L_WIRED, [R_XFADE] = UI_ICON_L_CROSSFADE, [R_AMIGA] = UI_ICON_L_MUSIC,
     [R_RATETEST] = UI_ICON_L_GAUGE, [R_CARDTEST] = UI_ICON_L_SD, [R_WIFI] = UI_ICON_L_WIFI, [R_USB] = UI_ICON_L_USB, [R_REBOOT] = UI_ICON_L_REBOOT, [R_RESCAN] = UI_ICON_L_RESCAN,
-    [R_LANG] = UI_ICON_L_LANG, [R_ROTATE] = UI_ICON_L_ROTATE, [R_EXPERIMENTAL] = UI_ICON_L_WARN, [R_CPUCLK] = UI_ICON_L_WARN, [R_TOUR] = UI_ICON_L_TOUR, [R_TIME] = UI_ICON_L_CLOCK, [R_AUTOOFF] = UI_ICON_L_MOON,
+    [R_LANG] = UI_ICON_L_LANG, [R_ROTATE] = UI_ICON_L_ROTATE, [R_EXPERIMENTAL] = UI_ICON_L_WARN, [R_CPUCLK] = UI_ICON_L_WARN, [R_TOUR] = UI_ICON_L_TOUR, [R_TIME] = UI_ICON_L_CLOCK, [R_AUTOOFF] = UI_ICON_L_MOON, [R_DIAG] = UI_ICON_L_SD,
 };
 
 /* The categories: the top page lists six, each opens scr_setgroup with only its rows (same row code). A row hidden on a board stays hidden. */
@@ -53,7 +54,7 @@ static const int8_t GROUP_ROWS[G_N][7] = {
     [G_SOUND] = { R_WIRED, R_BTAUDIO, R_XFADE, R_AMIGA, R_TOYSFX, R_HAPTIC, -1 },
     [G_POWER] = { R_SLEEP, R_AUTOOFF, -1 },
     [G_CARDCONN] = { R_RESCAN, R_COVERS, R_CARDTEST, R_USB, R_WIFI, -1 },
-    [G_ADVANCED] = { R_RATETEST, R_EXPERIMENTAL, R_CPUCLK, -1 },
+    [G_ADVANCED] = { R_RATETEST, R_EXPERIMENTAL, R_CPUCLK, R_DIAG, -1 },
     [G_SYSTEM] = { R_TIME, R_TOUR, R_REBOOT, -1 },
 };
 static const char *const GROUP_KEY[G_N] = { "display", "sound", "power", "card", "advanced", "system" };
@@ -112,6 +113,7 @@ static void refresh(void)
         case R_LANG: snprintf(b, sizeof b, "%s: %s", T(S_LANGUAGE) /* Language */, i18n_lang_label()); break;   /* i18n A: Traditional Chinese / Simplified Chinese / English, the value in its own name */
         case R_ROTATE: snprintf(b, sizeof b, "%s: %s%s", T(S_ROTATION) /* Screen orientation */, cfg_rotation() ? "180°" : "0°", cfg_rotation() != bsp_display_rotation() ? T(S_AFTER_REBOOT) /* (applies after reboot) */ : ""); break;   /* two values, read at boot (pc_rotate.h) */
         case R_EXPERIMENTAL: snprintf(b, sizeof b, "%s: %s", T(S_EXPERIMENTAL_FORMATS) /* Experimental formats */, cfg_int("exp_fmt", 0) ? T(S_ON) /* On */ : T(S_OFF) /* Off */); break;   /* format tiers: default off */
+        case R_DIAG: snprintf(b, sizeof b, "%s: %s", T(S_DIAG_LOG) /* Diagnostics log */, diag_on() ? T(S_ON) /* On */ : T(S_OFF) /* Off */); break;   /* diag_svc.h: default off */
         case R_CPUCLK: snprintf(b, sizeof b, "%s: %d MHz", T(S_CPU_CLOCK) /* Experimental CPU clock */, cpu_clock_norm(cfg_int("cpu_mhz", CPU_CLOCK_DEFAULT_MHZ))); break;   /* the saved value (the real clock is on the Status page) */
         case R_AUTOOFF: {                                                  /* FakePod only (hidden on the round board): off / 10 / 30 / 60 min idle */
             const int m = power_pol_autooff_min();
@@ -180,7 +182,7 @@ static bool row_is_axis(int r) { return r == R_XFADE || r == R_AMIGA || r == R_A
 static void row_cb(lv_event_t *e)
 {
     int r = (int)(intptr_t)lv_event_get_user_data(e);
-    if (r != R_USB && r != R_RESCAN && r != R_REBOOT && r != R_EXPERIMENTAL && r != R_CPUCLK) ui_arm_cancel();              /* a tap anywhere else cancels an armed row (the two-tap rows: ui_arm_tap) */
+    if (r != R_USB && r != R_RESCAN && r != R_REBOOT && r != R_EXPERIMENTAL && r != R_CPUCLK && r != R_DIAG) ui_arm_cancel();              /* a tap anywhere else cancels an armed row (the two-tap rows: ui_arm_tap) */
     if (r == R_XFADE && speed_svc_why()) { ui_push_message(speed_svc_why()); return; }   /* Track B: off now (honest degrade): the tap says why, in full (the row clips it) */
     if (r == R_CPUCLK && ui_axis_current_of(s_col) == R_CPUCLK && cpu_clock_norm(cfg_int("cpu_mhz", CPU_CLOCK_DEFAULT_MHZ)) == CPU_CLOCK_DEFAULT_MHZ) {   /* experimental: from 320 a tap on the selected row says what it risks (the row wraps), the next one steps (a first tap only selects it); the knob and later taps need no more */
         if (!ui_arm_tap(s_rows[R_CPUCLK], T(S_CPU_CLOCK_ARM) /* Experimental: a lower CPU clock ... Tap again to turn on */)) return;
@@ -204,6 +206,9 @@ static void row_cb(lv_event_t *e)
     } else if (r == R_EXPERIMENTAL) {                              /* two values: off -> on takes two taps (the first says what it risks); on -> off one; the scan and the next open read it */
         if (!cfg_int("exp_fmt", 0)) { if (!ui_arm_tap(s_rows[R_EXPERIMENTAL], T(S_EXPERIMENTAL_ARM) /* These readers are less mature: a damaged file may reboot the player. Tap again to turn on */)) return; }
         cfg_set_int("exp_fmt", !cfg_int("exp_fmt", 0));
+    } else if (r == R_DIAG) {                                      /* two values: off -> on takes two taps (the first says what is recorded) */
+        if (!diag_on()) { if (!ui_arm_tap(s_rows[R_DIAG], T(S_DIAG_ARM) /* The log goes to ... includes the file names of local songs. Tap again to turn on */)) return; }
+        diag_set(!diag_on());
     } else if (r == R_TOYSFX) {                                    /* two values: a plain tap; the next sfx_play reads it */
         cfg_set_int("toysfx", !cfg_int("toysfx", 1));
     } else if (r == R_TOUR) {                                       /* GS: the tutorial again; finishing it stores tour_done as before */
@@ -278,7 +283,7 @@ static const struct { const char *key; int row; } KEYS[] = {
     { "sleep", R_SLEEP }, { "theme", R_THEME }, { "style", R_STYLE }, { "nowfp", R_NOWFP }, { "covers", R_COVERS }, { "bright", R_BRIGHT },
     { "haptic", R_HAPTIC }, { "toysfx", R_TOYSFX }, { "btaudio", R_BTAUDIO }, { "wired", R_WIRED },
     { "xfade", R_XFADE }, { "amiga", R_AMIGA }, { "ratetest", R_RATETEST }, { "cardtest", R_CARDTEST },
-    { "wifi", R_WIFI }, { "usb", R_USB }, { "reboot", R_REBOOT }, { "rescan", R_RESCAN }, { "lang", R_LANG }, { "rotate", R_ROTATE }, { "experimental", R_EXPERIMENTAL }, { "cpuclk", R_CPUCLK }, { "tour", R_TOUR }, { "time", R_TIME }, { "autooff", R_AUTOOFF },
+    { "wifi", R_WIFI }, { "usb", R_USB }, { "reboot", R_REBOOT }, { "rescan", R_RESCAN }, { "lang", R_LANG }, { "rotate", R_ROTATE }, { "experimental", R_EXPERIMENTAL }, { "cpuclk", R_CPUCLK }, { "tour", R_TOUR }, { "time", R_TIME }, { "autooff", R_AUTOOFF }, { "diag", R_DIAG },
 };
 void scr_settings_tap_key(const char *key)
 {
@@ -338,7 +343,7 @@ static void gcreate(lv_obj_t *p, void *arg)                        /* one catego
         const int i = GROUP_ROWS[g][k];
         if (i == R_NOWFP && !nowfp_available()) continue;          /* FakePod only: the round board keeps its ring page, no row */
         if (i == R_AUTOOFF && !power_pol_available()) continue;    /* FakePod only: the round board has no PMU, nothing to set, no greyed row */
-        if (i == R_EXPERIMENTAL || i == R_CPUCLK) s_rows[i] = ui_list_row_wrap(s_col, "", UI_PANEL, row_cb, (void *)(intptr_t)i);   /* its armed text is long: the row wraps */
+        if (i == R_EXPERIMENTAL || i == R_CPUCLK || i == R_DIAG) s_rows[i] = ui_list_row_wrap(s_col, "", UI_PANEL, row_cb, (void *)(intptr_t)i);   /* its armed text is long: the row wraps */
         else s_rows[i] = ui_list_row(s_col, "", UI_PANEL, row_cb, (void *)(intptr_t)i);
         if (row_is_axis(i)) ui_list_row_axis(s_rows[i]);
     }

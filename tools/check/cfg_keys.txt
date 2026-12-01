@@ -1,5 +1,6 @@
 # Every settings key named by a string literal in app/main (checked by tools/check/check_cfg_keys.py): sorted, one per line.
 # The count must stay <= CFG_MAX (app/main/cfg.h).
+aac_test_mtu
 air_bt
 air_on
 air_wifi
@@ -36,6 +37,7 @@ dac_hard_rate
 dac_hpf
 dac_max_rate
 dac_slot24_from
+diag
 dice_n
 dice_rot
 exp_fmt
@@ -103,6 +105,7 @@ usb_wbuf_kb
 venc_core
 venc_full_fx
 venc_test_fail
+viz_back
 viz_fall
 viz_floor
 viz_gap

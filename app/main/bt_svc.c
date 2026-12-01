@@ -4,6 +4,7 @@
  * volume, effects and the spectrum apply as for any other source. */
 /* The code is split by what it does: bt_svc.c (modes, stack up/down, Auracast listening, status), bt_svc_a2dp.c (speaker and headphones paths), bt_svc_pair.c (pairing, GAP),
  * bt_svc_cast_tx.c (Auracast broadcast); bt_priv.h declares what they share. */
+#include "diag_svc.h"
 #include "bt_priv.h"
 #include "vol_out.h"
 bt_mode_t s_mode = BT_MODE_OFF;
@@ -204,6 +205,7 @@ void ui_hp_stream(void *arg);
 void hp_codec_failed(pc_btc_t c, const char *why_zh, const char *why_en)
 {
     printf("APP bt hp %s cannot start (%s, mtu=%u): left out until reboot, reconnecting\n", pc_btc_name(c), why_en, s_hp_mtu);
+    diag_log("bt hp codec failed=%s reason=%s mtu=%u skip_mask_before=0x%x", pc_btc_name(c), why_en, s_hp_mtu, s_hp_skip);
     s_hp_skip |= 1u << c;
     snprintf(s_hp_note, sizeof s_hp_note, T(S_S_FAILED_S) /* %s 無法啟動（%s） */, pc_btc_name(c), T_RAW(why_zh, why_en));
     s_hp_streaming = false;

@@ -476,8 +476,34 @@ static void test_reconnect_backoff(void)
     CHECK_EQ_INT(pc_bt_reconnect_ms(-1), 3000);
 }
 
+/* AAC goes one frame per packet and the stack cannot fragment it: the bit rate has to fit the link. A frame is 1024
+ * samples; frames vary around the average, so the average takes at most 80 % of the packet. */
+static void test_aac_bitrate(void)
+{
+    /* links that already worked keep 256k: the logged MTU 995 leaves 975 for the frame */
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 0), 256000);
+    CHECK_EQ_INT(pc_aac_bitrate(48000, 975, 0), 256000);
+    /* the L2CAP default MTU (672) reports 659 and leaves 639: a 256k frame at 44.1k (743 B on average) never fits */
+    const int rates[2] = { 44100, 48000 };
+    for (int r = 0; r < 2; r++)
+        for (int room = 400; room <= 975; room++) {
+            int br = pc_aac_bitrate((uint32_t)rates[r], room, 0);
+            CHECK((int64_t)br * 1024 / 8 / rates[r] <= room * 80 / 100);
+            CHECK(br % 1000 == 0 && br <= 256000);
+        }
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 639, 0), 176000);
+    /* the sink's own ceiling (the negotiated bit rate field; 0 = it did not say) */
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 192000), 192000);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 639, 192000), 176000);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 320000), 256000);
+    /* never below the floor, whatever the inputs say */
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 100, 0), PC_AAC_MIN_BPS);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 8000), PC_AAC_MIN_BPS);
+}
+
 int main(void)
 {
+    RUN(test_aac_bitrate);
     RUN(test_pick_and_order);
     RUN(test_reconnect_backoff);
     RUN(test_ldac_levels);

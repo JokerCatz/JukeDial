@@ -120,5 +120,36 @@ nowrun sfxbank_page "sfx bank; screen on; tools sfxbank; @0.5; uistack; sfxbank 
 NOWCFG=toysfx=0 nowrun sfxbank_audition_off "screen on; tools sfxbank; @0.5; sfxbank tap coin; @0.5; sfx play pop; @0.3; sfx" && {
     [ "$(sxv last)" = coin ] && [ "$(sxv posted)" = 1 ] && [ "$(sxv off)" = 1 ] || { EVID="$(sx)"; fail sfxbank_audition_off; }; }
 # the shared-area doc registers the bank and the page
+# The reporter's phone sends no cover art (every line of the log: art=-). A lyric line as the title must not rebuild the page: the record picture
+# is drawn once per picture change, not twice per line (the wait mark, then the title).
+SIM_STATE="bt=connected" nowrun bm_noart_lines "$BMSTREAM; rot 0 50; simbtmeta title Line one; @0.8; btmeta; simbtmeta title Line two; @0.5; simbtmeta title Line three; @0.5; uiboxes; simbtmeta art /sdcard/_player/config/radio.txt; @0.8; btmeta; simbtmeta art -; @0.8" && {
+    n=$(sed -n '/^APP btmeta title=Line one /,/^APP btmeta title=Line three /p' <<<"$out" | grep -c '^APP now cover default$')
+    [ "$n" = 0 ] || { EVID="$n record pictures drawn for two more lines"; fail bm_noart_lines_no_rebuild; }
+    [ "$(bmband 1)" = "Line three" ] || { EVID="band '$(bmband 1)'"; fail bm_noart_lines_text_follows; }
+    m=$(sed -n '/^APP btmeta title=Line three .* art=0000/,$p' <<<"$out" | grep -c '^APP now cover default$')
+    [ "$m" = 1 ] || { EVID="$m record pictures after the cover went, expected 1"; fail bm_noart_lines_cover_gone; }; }
+# the spectrum page: a new line is not a new track, the picture keeps being drawn
+SIM_STATE="bt=connected" nowrun bm_viz_lines "$BMSTREAM; simbtmeta title Line one; @0.8; viz bars; @3; viz stat; simbtmeta title Line two; @0.5; simbtmeta title Line three; @0.5; simbtmeta title Line four; @0.5; simbtmeta title Line five; @0.5; viz stat" && {
+    f=$(grep '^APP viz draw' <<<"$out" | tail -1 | grep -o 'frames=[0-9]*' | cut -d= -f2)
+    [ "${f:-0}" -ge 40 ] || { EVID="$f frames drawn in 2 s of lyric lines"; fail bm_viz_lines_no_pause; }; }
+# the lyrics page in speaker mode: the phone's title lines are the lyrics (current in the middle, the one before above it), the artist is the header
+lyrbox() { sed -n "/^APP cmd uiboxes/,/^APP uiboxes end/p" <<<"$out" | grep '^APP uibox label' | sed 's/^[^|]*|//' | grep . | tr '\n' '~'; }
+SIM_STATE="bt=connected" nowrun bm_lyrics_lines "$BMSTREAM; simbtmeta artist Song - Singer; simbtmeta title Line one; @0.8; viz lyrics; @0.3; simbtmeta title Line two; @0.8; simbtmeta title Line three; @0.8; uiboxes" && {
+    b=$(lyrbox)
+    [[ $b == "Song - Singer~"*"Line two~Line three~" ]] || { EVID="boxes $b"; fail bm_lyrics_lines_shown; }; }
+# the header leaves after its 10 s as with a local song's lyrics: a new line of the same song does not bring it back, a new song does
+SIM_STATE="bt=connected" nowrun bm_lyrics_header "$BMSTREAM; simbtmeta artist Song - Singer; simbtmeta title Line one; @0.8; viz lyrics; @11; simbtmeta title Line two; @0.8; uiboxes; simbtmeta artist Other - Singer; simbtmeta title Fresh line; @0.8; uiboxes" && {
+    first=$(sed -n '1,/^APP uiboxes end/p' <<<"$out")
+    ! grep -q '^APP uibox label .*|Song - Singer' <<<"$first" || fail bm_lyrics_header_stays_away
+    grep -q '^APP uibox label .*|Other - Singer' <<<"$out" || fail bm_lyrics_header_new_song; }
+SIM_STATE="bt=connected" nowrun bm_lyrics_newsong "$BMSTREAM; simbtmeta artist Song - Singer; simbtmeta title Line one; @0.8; simbtmeta title Line two; @0.8; viz lyrics; @0.3; simbtmeta artist Other - Singer; simbtmeta title Fresh line; @0.8; uiboxes" && {
+    b=$(lyrbox)
+    [[ $b == *"Fresh line~"* && $b != *"Line two"* ]] || { EVID="boxes $b"; fail bm_lyrics_newsong_cleared; }; }
 # --- end sfx ---
 
+# a phone that sends its lyrics as the title (car lyrics) changes the title every few seconds: only the text follows, the cover is not decoded again
+# (feedback 2026-11-30: the playing pages stutter). A new picture is still decoded; a stream that stops and comes back decodes again.
+SIM_STATE="bt=connected" nowrun bm_title_only "$BMSTREAM; rot 0 50; simbtmeta title Line one; simbtmeta art /sdcard/_player/config/radio.txt; @0.8; simbtmeta title Line two; @0.5; simbtmeta title Line three; @0.5; uiboxes; shot $T/bt_a.png; simbtmeta title Line one; @0.5; shot $T/bt_b.png; simbtmeta art /sdcard/_player/config/app.txt; @0.8; shot $T/bt_c.png" && {
+    [ "$(grep -c '^SIM thumb jpeg ask=' <<<"$out")" = 2 ] || { EVID="$(grep -c '^SIM thumb jpeg ask=' <<<"$out") cover decodes asked, expected 2 (one per picture)"; fail bm_title_only_no_redecode; }
+    [ "$(bmband 1)" = "Line three" ] || { EVID="band '$(bmband 1)'"; fail bm_title_only_text_follows; }
+    ! cmp -s "$T/bt_b.png" "$T/bt_c.png" || { EVID="the new picture did not change the page"; fail bm_title_only_new_art; }; }

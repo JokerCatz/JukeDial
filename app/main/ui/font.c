@@ -244,6 +244,13 @@ const lv_font_t *font_huge(void)
     return f ? f : font_clock();
 }
 
+void font_src_text(char *out, size_t cap)
+{
+    size_t n = 0;
+    if (cap) out[0] = 0;
+    for (int i = 0; i < NFILES && n < cap; i++) n += (size_t)snprintf(out + n, cap - n, "%s%s=%s", i ? " " : "", NAMES[i], pc_font_src_name(s_src[i]));
+}
+
 void font_info(void)
 {
     for (int i = 0; i < NFILES; i++) printf("APP fontinfo %s src=%s path=%s\n", NAMES[i], pc_font_src_name(s_src[i]), s_path[i]);

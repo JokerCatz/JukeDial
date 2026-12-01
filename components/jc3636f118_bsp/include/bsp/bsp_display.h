@@ -33,6 +33,7 @@ void bsp_display_release_dma(void);
 uint32_t  bsp_display_fps(void);
 /* FakePod: one "APP lcdflush" line with the panel flush counters since the last call (console uistat prints it after its own line); the round board and the simulator print nothing. */
 void      bsp_display_flush_stat(void);
+uint32_t  bsp_display_flush_errors(void);   /* FakePod: panel transfers that returned an error since boot; round board and simulator 0 */
 
 #ifdef __cplusplus
 }

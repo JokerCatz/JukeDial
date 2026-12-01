@@ -49,7 +49,7 @@ set(FW_SRC ${UI_SRC}
     ${APP}/speed_svc.c ${APP}/out_status.c ${APP}/splash.c ${APP}/boot_front.c
     ${APP}/psram_alloc.c ${APP}/fx_state.c ${APP}/cfg.c ${APP}/vol_out.c ${APP}/lab.c ${APP}/lowmem.c ${APP}/memlog.c ${APP}/stats_svc.c ${APP}/gamesave_svc.c ${APP}/sleep_timer.c
     ${APP}/fortune_text.c ${APP}/lists_ctl.c ${APP}/fonts_ctl.c ${APP}/mp3_ctl.c ${APP}/crashnet.c ${APP}/player_ctl.c ${APP}/chip_ctl.c
-    ${APP}/rate_test.c ${APP}/pack_stamp.c ${APP}/sd_format.c ${APP}/color_noise.c ${APP}/library_svc.c ${APP}/ctl.c ${APP}/clock_svc.c ${APP}/timers_svc.c ${APP}/drink_svc.c ${APP}/console.c ${APP}/inst_ui.c ${APP}/bt_meta.c ${APP}/sfx.c ${APP}/tuner_svc.c ${APP}/ext_mode.c ${APP}/ext_hid_send.c ${APP}/ext_xport.c ${APP}/ext_usbdesc.c ${APP}/ext_audio.c)
+    ${APP}/rate_test.c ${APP}/pack_stamp.c ${APP}/sd_format.c ${APP}/color_noise.c ${APP}/library_svc.c ${APP}/ctl.c ${APP}/clock_svc.c ${APP}/timers_svc.c ${APP}/drink_svc.c ${APP}/console.c ${APP}/inst_ui.c ${APP}/bt_meta.c ${APP}/sfx.c ${APP}/diag_svc.c ${APP}/tuner_svc.c ${APP}/ext_mode.c ${APP}/ext_hid_send.c ${APP}/ext_xport.c ${APP}/ext_usbdesc.c ${APP}/ext_audio.c)
 list(APPEND FW_SRC ${APP}/card_test.c)   # 記憶卡診斷: the service (its lower half is fake_sd.c)
 file(GLOB PC_SRC ${PC}/src/*.c)
 set(CJSON ${CMAKE_CURRENT_SOURCE_DIR}/../app/managed_components/espressif__cjson/cJSON)

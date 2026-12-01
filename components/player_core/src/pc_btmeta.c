@@ -103,3 +103,22 @@ void pc_btmeta_line(const pc_btmeta_t *m, char *out, size_t cap)
         if (k - 1 + want > n) out[k - 1] = 0;
     }
 }
+
+void pc_btlyr_feed(pc_btlyr_t *l, const pc_btmeta_t *m)
+{
+    if (!l || !m || !strcmp(m->title, PC_BTMETA_WAIT)) return;
+    const bool none = !m->title[0];
+    if (none || strcmp(l->artist, m->artist) || strcmp(l->album, m->album) || l->play_ms != m->play_ms) {   /* another song (or nothing) */
+        if (l->n) l->seq++;
+        memset(l->line, 0, sizeof l->line);
+        l->n = 0;
+        snprintf(l->artist, sizeof l->artist, "%s", m->artist);
+        snprintf(l->album, sizeof l->album, "%s", m->album);
+        l->play_ms = m->play_ms;
+    }
+    if (none || !strcmp(l->line[PC_BTLYR_LINES - 1], m->title)) return;
+    memmove(l->line[0], l->line[1], (PC_BTLYR_LINES - 1) * sizeof l->line[0]);
+    snprintf(l->line[PC_BTLYR_LINES - 1], sizeof l->line[0], "%s", m->title);
+    if (l->n < PC_BTLYR_LINES) l->n++;
+    l->seq++;
+}

@@ -83,7 +83,8 @@ static esp_err_t pnl_init(esp_lcd_panel_t *panel)
 
 /* night3 D: where a flush spends its time (LVGL task only; PSRAM statics). cmd = the two polled CASET / RASET transactions; color = tx_color, which queues the chunks of the window and
  * returns when the last one is queued (the chunk copies into the bounce buffers and the waits for a free queue slot are inside it). Read and cleared by bsp_display_flush_stat. */
-EXT_RAM_BSS_ATTR static struct { uint32_t n, px; int64_t cmd_us, color_us, color_max; } s_fl;
+EXT_RAM_BSS_ATTR static struct { uint32_t n, px; int64_t cmd_us, color_us, color_max; uint32_t errors; } s_fl;
+uint32_t bsp_co5300_errors(void) { return s_fl.errors; }
 void bsp_co5300_flush_stat(void)
 {
     const uint32_t n = s_fl.n ? s_fl.n : 1;
@@ -107,6 +108,7 @@ static esp_err_t pnl_draw(esp_lcd_panel_t *panel, int x0, int y0, int x1, int y1
     const int64_t t1 = esp_timer_get_time();
     const esp_err_t e = esp_lcd_panel_io_tx_color(p->io, (int)((OPC_WRITE_COLOR << 24) | ((uint32_t)LCD_CMD_RAMWR << 8)), color, len);
     const int64_t t2 = esp_timer_get_time();
+    if (e != ESP_OK) s_fl.errors++;
     s_fl.n++; s_fl.px += (uint32_t)(len / 2); s_fl.cmd_us += t1 - t0; s_fl.color_us += t2 - t1;
     if (t2 - t1 > s_fl.color_max) s_fl.color_max = t2 - t1;
     return e;

@@ -96,6 +96,7 @@ static volatile bool s_paused_cmd;                /* audio_svc_paused */
 static aud_process_fn s_post;
 static void *s_post_u;
 static float *s_spec_ring;       /* PSRAM, mono */
+EXT_RAM_BSS_ATTR static struct { volatile bool on; float l, r, m; } s_diag_pk;   /* the diagnostics record's input peaks (L, R, their mean), since the last take */
 static volatile uint32_t s_spec_w;
 /* stereo tap (the phase scope): interleaved int16 L/R, ST_N frames, PSRAM. Allocated once, on the UI task, by
  * audio_svc_want_stereo(true) and never freed: the audio task can therefore never touch freed memory. s_st_ring is published
@@ -1043,6 +1044,18 @@ static void task(void *arg)
             s_spec_ring[(w + (uint32_t)i) % SPEC_N] = 0.5f * m / (float)td;
         }
         s_spec_w = w + (uint32_t)tn;
+        if (s_diag_pk.on) {                              /* reads the block the tap reads; writes nothing of it */
+            float l = 0.0f, r = 0.0f, mm = 0.0f;
+            for (int i = 0; i < frames; i++) {
+                const float a = __builtin_fabsf(buf[2 * i]), b = __builtin_fabsf(buf[2 * i + 1]), c = __builtin_fabsf(0.5f * (buf[2 * i] + buf[2 * i + 1]));
+                if (a > l) l = a;
+                if (b > r) r = b;
+                if (c > mm) mm = c;
+            }
+            if (l > s_diag_pk.l) s_diag_pk.l = l;
+            if (r > s_diag_pk.r) s_diag_pk.r = r;
+            if (mm > s_diag_pk.m) s_diag_pk.m = mm;
+        }
         /* stereo tap: same point as the mono ring (after the post hook, before the volume), only while the spectrum page shows a stereo picture */
         int16_t *st = s_st_ring;                           /* both tested: the flag alone does not order the pointer load (the ring is never freed, so non-NULL stays valid) */
         if (s_st_on && st) {
@@ -1622,6 +1635,15 @@ void audio_svc_spectrum_db(float floor_db, float bars[64])
 }
 
 void audio_svc_spectrum(float bars[64]) { audio_svc_spectrum_db(-60.0f, bars); }
+
+void audio_svc_diag_levels(bool on) { s_diag_pk.l = s_diag_pk.r = s_diag_pk.m = 0.0f; s_diag_pk.on = on; }
+void audio_svc_diag_take(float *l, float *r, float *m)   /* a block that writes between the read and the clear is at worst not counted */
+{
+    if (l) *l = s_diag_pk.l;
+    if (r) *r = s_diag_pk.r;
+    if (m) *m = s_diag_pk.m;
+    s_diag_pk.l = s_diag_pk.r = s_diag_pk.m = 0.0f;
+}
 
 /* The ring holds 0.5 * (L + R) of float samples whose full scale is +-1.0 (the backends and the mixer deliver -1..1), so the
  * divisor is 1: the values are copied as they are. The writer may overtake the reader (a torn picture is fine, an index out of

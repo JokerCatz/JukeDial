@@ -28,6 +28,8 @@ S_ALL_D	全部記住了！	全部记住了！	All %d!	translated
 S_ALL_LOCKED	全部鎖定！	全部锁定！	All locked!	translated	
 S_ALL_RELEASED	三次放完	三次放完	All released	translated	
 S_AMBIENT	氛圍	氛围	Ambient	translated	
+S_DIAG_ARM	記錄會寫到記憶卡的 _player/logs/diag.txt，內容含本機歌曲的檔名。再點一次開啟	记录会写到存储卡的 _player/logs/diag.txt，内容包含本机歌曲的文件名。再点一次开启	The log goes to _player/logs/diag.txt on the card and includes the file names of local songs. Tap again to turn on	translated	
+S_DIAG_LOG	診斷記錄	诊断记录	Diagnostics log	translated	
 S_TORCH	手電筒	手电筒	Flashlight	translated	
 S_AND_CANNOT_BE_BROUGHT_BACK	無法復原	无法恢复	and cannot be brought back	translated	
 S_ANOTHER_CARD_IS_IN_THE_SLOT	換了一張卡	换了一张卡	Another card is in the slot	translated	
@@ -400,6 +402,8 @@ S_NO_REPEAT	不重複 ✓	不重复 ✓	No repeat ✓	translated
 S_NO_SONGS_RESCAN	沒有歌曲\n請重新掃描	没有歌曲\n请重新扫描	No songs\nRescan	translated	
 S_NO_SOUNDS	沒有音效	没有音效	No sounds	translated	
 S_NO_TF_CARD	沒有 TF 卡	没有 TF 卡	No TF card	translated	
+S_NO_TF_CARD_HINT	讀不到 TF 卡。若卡已插著：完全關機，重插卡後再開機	读不到 TF 卡。如果卡已插好：完全关机，重新插卡后再开机	Can't read a TF card. If one is in: power off, re-insert it, restart	translated	
+S_NO_TF_CARD_HINT_ROUND	讀不到 TF 卡\n若卡已插著，請關掉電源再開	读不到 TF 卡\n如果卡已插好，请关掉电源再开	Can't read a TF card\nIf one is in: switch off, then on	translated	
 S_NO_TF_CARD_CANNOT_SCAN	沒有 TF 卡，無法掃描	没有 TF 卡，无法扫描	No TF card, cannot scan	translated	
 S_NO_TRACK	沒有歌曲	没有歌曲	No track	translated	
 S_OFF	關	关	off	translated	
@@ -1043,6 +1047,6 @@ S_NG_REPEAT_ONE	循環：單曲	循环：单曲	Repeat: one	translated
 S_NG_NEXT_PAGE	下一頁	下一页	Next page	translated	
 S_NG_PREV_STYLE	上一樣式	上一样式	Prev style	translated	
 S_NG_NEXT_STYLE	下一樣式	下一样式	Next style	translated	
-S_NG_COLOURS	配色	配色	Colours	translated	
-S_NG_PREV_COLOUR	上一配色	上一配色	Prev colours	translated	
-S_NG_NEXT_COLOUR	下一配色	下一配色	Next colours	translated	
+S_NG_PREV_ONE	上一個	上一个	Prev	translated	
+S_NG_NEXT_ONE	下一個	下一个	Next	translated	
+S_NG_SET_VALUE	%s：%s	%s：%s	%s: %s	translated	

@@ -31,6 +31,19 @@ bool pc_btmeta_known(const pc_btmeta_t *m);   /* a title was sent: the page show
 /* the now page's title band, as a local track's ("title  -  artist"; the title alone without an artist), cut whole into out[cap] */
 void pc_btmeta_line(const pc_btmeta_t *m, char *out, size_t cap);
 
+/* A phone that sends its lyrics as the title (car lyrics) gives one line at a time and nothing about the others: the lines that came are kept so
+ * the lyrics page can show the current one with up to two before it. Another artist, album or track length is another song: the lines start over.
+ * The wait mark is not a line; an empty title clears. */
+#define PC_BTLYR_LINES 3
+typedef struct {
+    char line[PC_BTLYR_LINES][PC_BTMETA_TEXT];   /* [0] two before, [1] the one before, [2] the current one; "" = none */
+    char artist[PC_BTMETA_TEXT], album[PC_BTMETA_TEXT];
+    uint32_t play_ms;
+    uint32_t seq;                                /* steps whenever the lines change */
+    uint8_t n;                                   /* lines held for this song, 0..PC_BTLYR_LINES */
+} pc_btlyr_t;
+void pc_btlyr_feed(pc_btlyr_t *l, const pc_btmeta_t *m);
+
 /* ---- the speaker mode's AVRCP controller as a pure state machine (fix round 1: I1, I2) ----
  * The IDF glue (bt_meta_avrc.c) and the simulator's fake phone (fake_bt_svc.c) only turn callbacks into events and carry out the actions;
  * every decision is here. One task (the LVGL task) feeds it, in the order the events happened.

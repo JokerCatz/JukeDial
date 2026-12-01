@@ -35,6 +35,7 @@ try:
     BOOT = open(exp, 'rb').read()[0x2000:]
     fonts = os.path.join(t, 'f'); os.makedirs(fonts)
     for k in ('tc', 'sc', 'ext'): shutil.copy(os.path.join(TOOLS, 'web', 'testdata', 'fonts', k + '.ttf'), os.path.join(fonts, f'ui-{k}.ttf'))
+    shutil.copy(os.path.join(os.path.dirname(TOOLS), 'fonts', 'ui-icon.ttf'), os.path.join(fonts, 'ui-icon.ttf'))
     notes = os.path.join(t, 'n.json'); json.dump({'zh-TW': '測試', 'zh-CN': '测试', 'en': 'test'}, open(notes, 'w'))
     card = os.path.join(t, 'card.zip')
     with zipfile.ZipFile(card, 'w') as z: z.writestr('README.txt', 'x'); z.writestr('_player/pack.txt', 'pack=1\nversion=2026.01.01\n')
@@ -52,6 +53,8 @@ try:
                 if m[off:off + len(p)] != p: bad.append(f'{b}: {f} not at {off:#x}')
             fi = m[0xc00000:]
             if len(fi) < 1000: bad.append(f'{b}: no fonts image at 0xC00000')
+            names_in = [fi[16 + 48 * k:48 + 48 * k].split(b'\0')[0].decode() for k in range(int.from_bytes(fi[6:8], 'little') if fi[:4] == b'JCFP' else 0)]
+            if not all(f'ui-{x}.ttf' in names_in for x in ('tc', 'sc', 'ext', 'icon')): bad.append(f'{b}: the fonts image must hold the four UI fonts (without ui-icon.ttf a player shows no icons), got {names_in}')
             if m[:0x2000] != b'\xff' * 0x2000: bad.append(f'{b}: first 8 KB not blank')
             if m[0x2000 + len(open(os.path.join(rb, 'bootloader', 'bootloader.bin'), 'rb').read()):0x8000].strip(b'\xff'): bad.append(f'{b}: gap not 0xFF')
         # the web tool zip = the hosted page byte for byte + the launchers + README.txt at the top level; no firmware, no mock / test files

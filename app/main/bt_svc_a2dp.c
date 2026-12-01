@@ -3,6 +3,7 @@
  * headphones path (our audio encoded for the chosen headphones: SBC / AAC, LDAC / aptX in the patched build, the codec steps, the resampler), with the A2DP
  * callback that serves both. One file on purpose: the codec helpers (mcc_*), the ring owner and the callbacks are static functions inlined into each other,
  * and a file boundary through them changes the compiled code (the bluetooth design notes, "bt_svc.c split"). Split out of bt_svc.c; shared state in bt_priv.h. */
+#include "diag_svc.h"
 #include "bt_priv.h"
 
 #if CONFIG_BT_ENABLED && CONFIG_BT_CLASSIC_ENABLED
@@ -106,6 +107,7 @@ static void dec_open(void)
     }
     s_dec_ok = r == ESP_AUDIO_ERR_OK;
     const uint8_t *ci = (const uint8_t *)&s_mcc.cie;
+    diag_log("bt speaker codec type=%d", (int)s_mcc.type);
     printf("APP bt codec=%s rate=%lu ch=%d open=%d cie=%02x %02x %02x %02x\n", s_mcc.type == ESP_A2D_MCT_SBC ? "SBC" : "AAC",
            (unsigned long)s_rate, s_ch, r, ci[0], ci[1], ci[2], ci[3]);
 }
@@ -491,7 +493,10 @@ int bt_svc_ldac_kbps(int kbps)
 typedef struct {                                      /* one stream's counters, printed every 5 s */
     uint32_t sent, fail, bytes, under, drops0, qmax, lost;
     int64_t enc_us, t0;
+    uint32_t d_bytes, d_qmax;                         /* the diagnostics record's own stretch (30 s): it spans several of the 5 s ones */
+    int64_t d_t0;
 } venc_stats_t;
+#define VENC_DIAG_US 30000000                         /* the diagnostics record's line: rarely, it goes to the card */
 
 /* the ring -> n stereo frames; silence (one underflow) where it runs dry */
 static void hp_pull(int16_t *dst, int n, venc_stats_t *st)
@@ -550,6 +555,16 @@ static void hp_venc_report(const char *name, venc_stats_t *st, int kbps_target)
 {
     int64_t now = esp_timer_get_time(), dt = now - st->t0;
     if (dt < 5000000) return;
+    if (!st->d_t0) st->d_t0 = st->t0;
+    st->d_bytes += st->bytes;
+    if (st->qmax > st->d_qmax) st->d_qmax = st->qmax;
+    if (now - st->d_t0 >= VENC_DIAG_US) {             /* LDAC / aptX: what went out (the counts since the stream began; kbps and qmax of this stretch) */
+        diag_log("bt hp %s target=%d kbps=%d sent=%lu txfail=%lu lost=%lu qmax=%lu underflows=%lu", name, kbps_target,
+                 (int)((int64_t)st->d_bytes * 8000 / (now - st->d_t0)), (unsigned long)st->sent, (unsigned long)st->fail, (unsigned long)st->lost,
+                 (unsigned long)st->d_qmax, (unsigned long)st->under);
+        st->d_bytes = st->d_qmax = 0;
+        st->d_t0 = now;
+    }
     printf("APP bt hp venc codec=%s target=%d kbps=%.1f sent=%lu txfail=%lu lost=%lu qmax=%lu underflows=%lu ring=%lu enc=%.1f%% core=%d\n",
            name, kbps_target, st->bytes * 8.0 / (dt / 1000.0), (unsigned long)st->sent, (unsigned long)st->fail,
            (unsigned long)st->lost, (unsigned long)st->qmax, (unsigned long)st->under, (unsigned long)(s_hw - s_hr),
@@ -756,6 +771,7 @@ static void hp_ldac_stream(uint32_t gen)
     int mtu = cfg_int("ldac_test_mtu", 0) > 0 ? cfg_int("ldac_test_mtu", 0) : s_hp_mtu;   /* TEST: pretend a small MTU */
     if (!pc_btc_fits_mtu(PC_BTC_LDAC, mtu)) {          /* libldac needs one whole 2-DH5 packet at every rate */
         printf("APP bt hp LDAC needs mtu >= %d, link mtu=%d\n", PC_LDAC_MTU_MIN, mtu);
+        diag_log("bt hp LDAC needs mtu >= %d, link mtu=%d", PC_LDAC_MTU_MIN, mtu);
         hp_codec_failed(PC_BTC_LDAC, "MTU 太小", "MTU too small");
         return;
     }
@@ -804,6 +820,8 @@ static void hp_ldac_stream(uint32_t gen)
             if (nl != lv) {
                 printf("APP bt hp LDAC abr %d -> %d kbps (queue=%d lost=%d wifi=%d)\n", pc_ldac_kbps(pc_ldac_level(lv)->frame_bytes, rate),
                        pc_ldac_kbps(pc_ldac_level(nl)->frame_bytes, rate), q, lost, wifi_svc_on());
+                diag_log("bt hp LDAC abr %d -> %d kbps queue=%d lost=%d wifi=%d", pc_ldac_kbps(pc_ldac_level(lv)->frame_bytes, rate),
+                         pc_ldac_kbps(pc_ldac_level(nl)->frame_bytes, rate), q, lost, wifi_svc_on());
                 ldac_set_level(h, nl);
                 lv = nl;
                 s_venc_kbps = pc_ldac_kbps(pc_ldac_level(lv)->frame_bytes, rate);   /* 909/606/452/303 at 44.1 */
@@ -818,6 +836,8 @@ static void hp_ldac_stream(uint32_t gen)
     fx_mode_set(fx_bit, false);
     printf("APP bt hp LDAC end sent=%lu txfail=%lu lost=%lu abr_downs=%lu ups=%lu\n", (unsigned long)st.sent, (unsigned long)st.fail,
            (unsigned long)st.lost, (unsigned long)abr.downs, (unsigned long)abr.ups);
+    diag_log("bt hp LDAC end sent=%lu txfail=%lu lost=%lu underflows=%lu abr_downs=%lu ups=%lu", (unsigned long)st.sent, (unsigned long)st.fail,
+             (unsigned long)st.lost, (unsigned long)st.under, (unsigned long)abr.downs, (unsigned long)abr.ups);
 }
 
 static void hp_aptx_stream(bool hd, uint32_t gen)
@@ -876,6 +896,7 @@ static void hp_aptx_stream(bool hd, uint32_t gen)
     heap_caps_free(in);
     heap_caps_free(out);
     printf("APP bt hp %s end sent=%lu txfail=%lu lost=%lu\n", name, (unsigned long)st.sent, (unsigned long)st.fail, (unsigned long)st.lost);
+    diag_log("bt hp %s end sent=%lu txfail=%lu lost=%lu underflows=%lu", name, (unsigned long)st.sent, (unsigned long)st.fail, (unsigned long)st.lost, (unsigned long)st.under);
 }
 
 void hp_venc_task(void *arg)
@@ -966,12 +987,18 @@ void hp_encode_task(void *arg)
         bool aac = s_hp_mcc.type == ESP_A2D_MCT_M24;
         esp_audio_enc_handle_t enc = NULL;
         esp_audio_err_t r;
+        int mtu = s_hp_mtu, bps = 0;
         if (aac) {
+            if (cfg_int("aac_test_mtu", 0) > 0) mtu = cfg_int("aac_test_mtu", 0);   /* TEST: pretend a small MTU */
+            const uint32_t peer = (uint32_t)s_hp_mcc.cie.m24_info.br1 << 16 | (uint32_t)s_hp_mcc.cie.m24_info.br2 << 8 | s_hp_mcc.cie.m24_info.br3;
+            bps = pc_aac_bitrate(s_link_rate, mtu - 20, peer);   /* one frame per packet: it has to fit */
+            printf("APP bt hp AAC bitrate=%d mtu=%d sink_max=%lu\n", bps, mtu, (unsigned long)peer);
+            diag_log("bt hp AAC bitrate=%d mtu=%d sink_max=%lu rate=%lu", bps, mtu, (unsigned long)peer, (unsigned long)s_link_rate);
             esp_aac_enc_config_t c = ESP_AAC_ENC_CONFIG_DEFAULT();
             c.sample_rate = (int)s_link_rate;
             c.channel = 2;
             c.bits_per_sample = 16;
-            c.bitrate = 256000;
+            c.bitrate = bps;
             c.adts_used = false;
             esp_audio_enc_config_t ec = { .type = ESP_AUDIO_TYPE_AAC, .cfg = &c, .cfg_sz = sizeof c };
             esp_aac_enc_register();
@@ -999,6 +1026,7 @@ void hp_encode_task(void *arg)
 #else
                "");
 #endif
+        diag_log("bt hp encoder=%s rate=%lu rc=%d", aac ? "AAC" : "SBC", (unsigned long)s_link_rate, r);
         if (r != ESP_AUDIO_ERR_OK || in_sz <= 0) {
             if (enc) esp_audio_enc_close(enc);
             ring_give();
@@ -1010,7 +1038,7 @@ void hp_encode_task(void *arg)
         uint8_t *pkt = heap_caps_malloc(2048, MALLOC_CAP_SPIRAM);
         uint32_t ts = 0;
         int64_t next = esp_timer_get_time();
-        uint32_t under = 0, sent = 0, fails = 0;
+        uint32_t under = 0, sent = 0, fails = 0, toobig = 0;
 #if JC_LDAC
         uint32_t drops0 = 0, fails0 = 0;
         esp_a2d_source_get_tx_stats(NULL, &drops0);
@@ -1019,7 +1047,7 @@ void hp_encode_task(void *arg)
 #endif
         while (hp_owns(PC_ENC_STD, gen) && pcm && frame && pkt) {
             int nf = 0, len = 0, cap = aac ? 1 : 15;
-            int maxlen = (int)s_hp_mtu - (aac ? 20 : 13);
+            int maxlen = mtu - (aac ? 20 : 13), big = 0;
             while (nf < cap) {
                 int16_t *p16 = (int16_t *)pcm;
                 bool d0 = false;                               /* the block started dry (one underflow, as before) */
@@ -1035,14 +1063,24 @@ void hp_encode_task(void *arg)
                 esp_audio_enc_out_frame_t o = { .buffer = frame, .len = (uint32_t)out_sz };
                 if (esp_audio_enc_process(enc, &in, &o) != ESP_AUDIO_ERR_OK || !o.encoded_bytes) break;
                 if (len + (int)o.encoded_bytes > maxlen || len + (int)o.encoded_bytes > 2048) { /* next packet */
-                    if (!nf) break;
+                    if (!nf) { big = (int)o.encoded_bytes; break; }
                 }
                 memcpy(pkt + len, frame, o.encoded_bytes);
                 len += (int)o.encoded_bytes;
                 nf++;
                 if (len + (int)o.encoded_bytes > maxlen) break;
             }
-            if (!nf) { vTaskDelay(1); continue; }
+            if (!nf) {
+                if (big) {                                     /* a frame the link cannot carry: said, and dropped in real time (the ring is not eaten faster than it plays) */
+                    if ((toobig++ & 255) == 0) printf("APP bt hp %s frame too big len=%d max=%d dropped=%lu\n", aac ? "AAC" : "SBC", big, maxlen, (unsigned long)toobig);
+                    if ((toobig & 1023) == 1) diag_log("bt hp %s frame too big len=%d max=%d dropped=%lu", aac ? "AAC" : "SBC", big, maxlen, (unsigned long)toobig);
+                    ts += (uint32_t)fs;
+                    next += (int64_t)fs * 1000000 / s_link_rate;
+                    int64_t wait = next - esp_timer_get_time();
+                    if (wait > 2000) vTaskDelay(pdMS_TO_TICKS(wait / 1000));
+                } else vTaskDelay(1);
+                continue;
+            }
             esp_a2d_audio_buff_t *b = esp_a2d_audio_buff_alloc((uint16_t)len);
 #if JC_LDAC
             if (b && ldac_sim_drop(&sim, len)) { esp_a2d_audio_buff_free(b); b = NULL; fails++; }   /* TEST knob */
@@ -1068,6 +1106,7 @@ void hp_encode_task(void *arg)
             next += (int64_t)nf * fs * 1000000 / s_link_rate;          /* real time */
             int64_t wait = next - esp_timer_get_time();
             if (wait > 2000) vTaskDelay(pdMS_TO_TICKS(wait / 1000));
+            if ((sent & 1023) == 0 && sent) diag_log("bt hp %s sent=%lu underflows=%lu toobig=%lu txfail=%lu", aac ? "AAC" : "SBC", (unsigned long)sent, (unsigned long)under, (unsigned long)toobig, (unsigned long)fails);
             if ((sent & 255) == 0 && sent) {
 #if JC_LDAC
                 uint32_t d = 0;
@@ -1205,6 +1244,7 @@ static void hp_a2d_event(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)   /* BTC 
             snprintf(s_status, sizeof s_status, "%s", T(S_HEADPHONES_GONE_3_5_MM_OUT) /* 耳機已斷線（3.5mm 輸出） */);
         }
         printf("APP bt hp state=%d mtu=%u\n", p->conn_stat.state, s_hp_mtu);
+        diag_log("bt hp state=%d mtu=%u skip_mask=0x%x", p->conn_stat.state, s_hp_mtu, s_hp_skip);
         break;
     case ESP_A2D_MEDIA_CTRL_ACK_EVT:
         printf("APP bt hp media cmd=%d status=%d\n", p->media_ctrl_stat.cmd, p->media_ctrl_stat.status);
@@ -1241,12 +1281,14 @@ static void hp_a2d_event(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)   /* BTC 
         s_neg_chan = (uint8_t)(mcc_codec(&s_hp_mcc) == PC_BTC_SBC && (s_hp_mcc.cie.sbc_info.ch_mode & ESP_A2D_SBC_CIE_CH_MODE_JOINT_STEREO) && !(s_hp_mcc.cie.sbc_info.ch_mode & ESP_A2D_SBC_CIE_CH_MODE_STEREO) ? PC_CHAN_JOINT : PC_CHAN_STEREO);
         s_hp_neg = true;
         printf("APP bt hp codec=%s rate=%lu\n", mcc_name(&s_hp_mcc), (unsigned long)s_link_rate);
+        diag_log("bt hp codec=%s rate=%lu mtu=%u", mcc_name(&s_hp_mcc), (unsigned long)s_link_rate, s_hp_mtu);
         if (s_hp_connected && !s_hp_streaming && !hp_switching()) hp_restart_later();   /* reconfigured after a suspend */
         break;
     }
 #if JC_LDAC
     case ESP_A2D_SRC_SET_PREF_MCC_EVT:
         printf("APP bt hp set_pref_mcc status=%d\n", p->a2d_set_pref_mcc_stat.set_status);
+        diag_log("bt hp set_pref_mcc status=%d", p->a2d_set_pref_mcc_stat.set_status);
         hp_cs_pref_done(p->a2d_set_pref_mcc_stat.set_status);
         break;
     case ESP_A2D_REPORT_SNK_ALL_CODEC_CAPS_EVT: {        /* what the sink has: the rungs of a codec step */
@@ -1254,6 +1296,11 @@ static void hp_a2d_event(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)   /* BTC 
         memset(s_sink_rate, 0, sizeof s_sink_rate);
         for (int i = 0; i < p->a2d_report_snk_all_codec_caps_stat.sep_num; i++) {
             pc_btc_t c = mcc_codec(&p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].mcc);
+            {                                          /* what each of the headset's endpoints offers, raw: the codec type and its capability bytes (no address, no name) */
+                const uint8_t *q = (const uint8_t *)&p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].mcc.cie;
+                diag_log("bt hp sink sep=%d type=%d codec=%s cie=%02x %02x %02x %02x %02x %02x %02x %02x %02x %02x", i, (int)p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].mcc.type,
+                         c == PC_BTC_NONE ? "?" : pc_btc_name(c), q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]);
+            }
             if (c != PC_BTC_NONE) {
                 m |= 1u << c;
                 const uint32_t r = mcc_max_rate(&p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].mcc);

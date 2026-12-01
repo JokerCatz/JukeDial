@@ -165,6 +165,7 @@ esp_lcd_panel_handle_t bsp_display_panel(void) { return s_panel; }
 void bsp_display_release_dma(void) { if (s_panel) bsp_co5300_cmd(s_panel, 0x00, NULL, 0); }
 
 void bsp_display_flush_stat(void) { bsp_co5300_flush_stat(); }
+uint32_t bsp_display_flush_errors(void) { return bsp_co5300_errors(); }
 
 uint32_t bsp_display_fps(void)
 {

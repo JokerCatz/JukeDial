@@ -111,6 +111,8 @@ void audio_svc_wired_changed(void);
 typedef struct { uint32_t underruns, blk_max_us, windows; float cpu1; } aud_acc_t;
 void audio_svc_take_acc(aud_acc_t *out);
 QueueHandle_t audio_svc_events(void);
+void audio_svc_diag_levels(bool on);                       /* the diagnostics record: collect the input peaks before the volume (off: nothing is computed) */
+void audio_svc_diag_take(float *l, float *r, float *m);     /* linear peaks since the last take: left, right, (L+R)/2 (NULLs: only clear) */
 void audio_svc_spectrum(float bars[64]);    /* call from the UI task; floor -60 dB */
 int audio_svc_wave(float *out, int n);      /* UI task: the newest n (<= 1024) mono samples, -1..1, newest last; returns how many (0: the tap ring is not allocated) */
 bool audio_svc_want_stereo(bool on);        /* UI task: on allocates (first time, PSRAM 4 KB, kept) and starts the audio task writing a 1024-frame int16 L/R ring; returns true when the tap is on (allocation failed: false); off stops the writes */

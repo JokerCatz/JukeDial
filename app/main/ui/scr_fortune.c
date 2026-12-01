@@ -866,7 +866,7 @@ static const ui_screen_t scr_tarot = { .name = "fortune_tarot", .create = tarot_
 static const ui_screen_t *const SUBS[5] = { &scr_kuji, &scr_jiao, &scr_wheel, &scr_gacha, &scr_tarot };
 static void menu_pick(int i)
 {
-    if (i == 3 && !g_sd_ok) { ui_push_message(T(S_NO_TF_CARD) /* No TF card */); return; }
+    if (i == 3 && !g_sd_ok) { ui_push_message(scr_tfcard_missing_text()); return; }
     if (i >= 0 && i < 5) ui_push(SUBS[i], NULL);
 }
 static void menu_back(void) { ui_pop(); }

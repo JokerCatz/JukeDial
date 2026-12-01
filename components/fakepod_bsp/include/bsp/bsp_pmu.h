@@ -7,6 +7,7 @@
 /* The AXP2101's battery side, READ ONLY (F2). One transaction per register over I2C0 (bsp_i2c_init first); no write, no IRQ enable: the VBUS / battery IRQs stay masked (bsp_keys.c's
  * 0x41 = 0x0F) and the power service polls instead. The gauge and the battery ADC are whatever the chip's reset / the maker's boot left: see BSP_AXP_GAUGE_ENABLE below.
  * Any task (each read is one I2C transaction on the shared bus). */
+esp_err_t bsp_pmu_read(uint8_t reg, uint8_t *v);  /* one register, read only (the diagnostics record dumps them all) */
 esp_err_t bsp_pmu_battery(pc_axp_t *out);       /* ESP_ERR_NOT_FOUND without an AXP2101, ESP_FAIL on a failed read */
 void      bsp_pmu_dump(void);                   /* console `power` on the FakePod: the registers raw and decoded (r18, r30 = the gauge / ADC enables, r20 / r21 = the power-on source and the last power-off reason) */
 /* Power-on source and soft power-off (FakePod only). 0x20: the power-on source (bit0 power key, bit2 VBUS insert; 0x04 after a plug-in boot on the real board, NightPlayer (c) 2026 ZYFDroid, MIT);

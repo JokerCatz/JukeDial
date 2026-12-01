@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include "diag_svc.h"
 #include "sysmode.h"
 #include <stdio.h>
 #include "esp_system.h"
@@ -55,6 +56,7 @@ void sysmode_store_state(void)
 {
     char b[PC_RESUME_MAX];
     pc_resume_t r = now_playing();
+    diag_flush_now();                       /* the diagnostics record's held lines */
     crashnet_idle();                        /* a deliberate restart is no crash: nothing in flight (a crash inside the next boot mode must not mark this track) */
     if (pc_resume_format(&r, b, sizeof b) < 0) b[0] = 0;
     cfg_set_str("resume", b);

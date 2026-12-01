@@ -193,7 +193,7 @@ nowrun t6_settings_help_row "setui; @0.3; help tap; @0.3; uitop; back; @0.3; uit
     [ "$(tp)" = "explain settings " ] || { EVID="top: $(tp)"; fail t6_settings_help_row; }; }
 nowrun t6_help_tap_without_row "help tap" && { grep -qx 'APP help tap none' <<<"$out" || { EVID="$(grep '^APP' <<<"$out")"; fail t6_help_tap_without_row; }; }
 nowrun t6_settings_rows_count "$ALLROWS" && {
-    [ "$(rows_total)" = 23 ] || { EVID="$(grep '^APP settings rows' <<<"$out")"; fail t6_settings_rows_count; }
+    [ "$(rows_total)" = 24 ] || { EVID="$(grep '^APP settings rows' <<<"$out")"; fail t6_settings_rows_count; }
     ! grep '^APP settings row=' <<<"$out" | grep -q '說明與設定頁 QR\|Help and settings QR' || { EVID="$(grep '^APP settings row=' <<<"$out")"; fail t6_settings_no_qr_row; }; }
 # `settings key <name>` taps the row of that name: every T6 key exists and an unknown one says so
 nowrun t6_settings_keys "setui; @0.3; settings key sleep; settings key theme; settings key style; settings key bright; settings key haptic; settings key toysfx; settings key usb; settings key rescan; settings key nosuch" && {
@@ -310,7 +310,7 @@ nowrun t7_fxapp_set_refreshes "fxpage compressor; @0.3; fx set compressor thresh
     fxrows | grep -q 'row=2 look=normal text=Threshold: -40 dB$' || { EVID="$(fxrows | sed -n 3p)"; fail t7_fxapp_set_refreshes; }; }
 # (the toy sound effects' on/off row 小工具音效 / Toy sounds, sfx task, is not the old sound-preset row: left out of the search)
 nowrun t7_settings_no_sound_row "$ALLROWS; settings key sound" && {
-    { [ "$(rows_total)" = 23 ] && ! grep '^APP settings row=' <<<"$out" | grep -v 'Toy sounds\|小工具音效' | grep -qi 'sound\|音效' && grep -qx 'APP settings key unknown sound' <<<"$out"; } || { EVID="$(grep '^APP settings row' <<<"$out" | head -3 | tr '\n' '|')"; fail t7_settings_no_sound_row; }; }
+    { [ "$(rows_total)" = 24 ] && ! grep '^APP settings row=' <<<"$out" | grep -v 'Toy sounds\|小工具音效' | grep -qi 'sound\|音效' && grep -qx 'APP settings key unknown sound' <<<"$out"; } || { EVID="$(grep '^APP settings row' <<<"$out" | head -3 | tr '\n' '|')"; fail t7_settings_no_sound_row; }; }
 nowrun t7_fx_help_body "fxpage compressor; @0.3; help tap; @0.3; help show" && {
     grep -qx 'APP explain id=fxapp title=Compressor paras=9 qr=0 web=0' <<<"$out" || { EVID="$(grep '^APP explain' <<<"$out")"; fail t7_fx_help_body; }; }
 nowrun t7_fx_help_list "uipush fx; @0.3; fxui tap -1; @0.3; help show; uitop" && {

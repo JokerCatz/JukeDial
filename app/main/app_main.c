@@ -36,6 +36,7 @@
 #include "crashnet.h"
 #include "pc/pc_crash.h"
 #include "soak_log.h"
+#include "diag_svc.h"
 #include "bt_svc.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
@@ -185,6 +186,8 @@ void app_main(void)
         memlog_step("sleep_timer");
         soak_log_start((int)esp_reset_reason());
         memlog_step("soak_log");
+        diag_start((int)esp_reset_reason());      /* the setting 診斷記錄: nothing when off */
+        memlog_step("diag");
         wifi_svc_init();                       /* radio stays off until asked */
         memlog_step("wifi_init");
         guard_bt_reset_apply(g_sd_ok);         /* an abnormal restart or the safe mode: the stored Bluetooth mode goes back to off first */

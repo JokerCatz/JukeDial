@@ -79,7 +79,9 @@ static bool open_at(int page)
     if (s_host == NOW_MENU_COVER) ADD(C_STOP, T(S_STOP) /* Stop */);
     if (o->speed) { speed_svc_label(s_speed, sizeof s_speed); ADD(C_SPEED, s_speed); }   /* Track B: five values, always an axis (R21); the last cell, so the older cells keep their places */
 #undef ADD
-    s_def = (ui_popring_t){ .n = s_n, .label = cell_label, .pick = pick, .centre = centre_text, .back = back_cell,
+    /* the square panel's spectrum page: Back (the up flick) only closes this menu, the page stays (its way back to the cover is the nine-grid's next page). Elsewhere Back is the page's way out */
+    const bool stay = !UI_ROUND && s_host == NOW_MENU_VIZ;
+    s_def = (ui_popring_t){ .n = s_n, .label = cell_label, .pick = pick, .centre = centre_text, .back = stay ? now_menu_close : back_cell,
                             .step = order_step, .knob_volume = true, .status = &HELP_STATUS,
                             .help = UI_ROUND ? NULL : &HELP_NINEGRID };   /* the knob is volume here, also with two pages (Ruling P1) */
     int oc = o->modes >= 3 ? order_cell() : -1;     /* the play order with three or more values is an axis (rule R21) */

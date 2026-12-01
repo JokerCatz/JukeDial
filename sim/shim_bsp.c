@@ -22,6 +22,7 @@ esp_err_t bsp_sdcard_unmount(void) { return ESP_OK; }
 void bsp_display_set_rotation(int angle) { (void)angle; }   /* the simulator latches its own (sim_rotation) */
 void bsp_display_set_clock_mhz(int mhz) { (void)mhz; }
 void bsp_display_flush_stat(void) {}
+uint32_t bsp_display_flush_errors(void) { return 0; }
 int bsp_display_rotation(void) { return sim_rotation(); }
 bool bsp_display_lock(int32_t timeout_ms) { (void)timeout_ms; return true; }
 void bsp_display_unlock(void) {}

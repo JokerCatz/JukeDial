@@ -31,6 +31,8 @@ typedef enum {
     S_ALL_LOCKED,
     S_ALL_RELEASED,
     S_AMBIENT,
+    S_DIAG_ARM,
+    S_DIAG_LOG,
     S_TORCH,
     S_AND_CANNOT_BE_BROUGHT_BACK,
     S_ANOTHER_CARD_IS_IN_THE_SLOT,
@@ -403,6 +405,8 @@ typedef enum {
     S_NO_SONGS_RESCAN,
     S_NO_SOUNDS,
     S_NO_TF_CARD,
+    S_NO_TF_CARD_HINT,
+    S_NO_TF_CARD_HINT_ROUND,
     S_NO_TF_CARD_CANNOT_SCAN,
     S_NO_TRACK,
     S_OFF,
@@ -1046,9 +1050,9 @@ typedef enum {
     S_NG_NEXT_PAGE,
     S_NG_PREV_STYLE,
     S_NG_NEXT_STYLE,
-    S_NG_COLOURS,
-    S_NG_PREV_COLOUR,
-    S_NG_NEXT_COLOUR,
+    S_NG_PREV_ONE,
+    S_NG_NEXT_ONE,
+    S_NG_SET_VALUE,
     S__COUNT
 } i18n_id_t;
 

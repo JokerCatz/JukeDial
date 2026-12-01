@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 from web_publish import PRIVATE_NAME, BIN_PRIVATE, MAC, USB_SERIAL, PRIVATE_TEXT, guard_in, sha
+UI_FONTS = ('ui-tc.ttf', 'ui-sc.ttf', 'ui-ext.ttf', 'ui-icon.ttf')   # the same four as the Makefile's FONT_FILES; ui-icon.ttf holds the icons (2026.11.22 shipped without it)
 SLOT = {'bootloader': 0x2000, 'partition-table': 0x8000, 'app': 0x10000, 'fonts': 0xc00000}   # app/partitions.csv; tools/check/check_web_flasher.py keeps tools/web/flasher.js equal
 BOARDS = {'jc3636f118': 'round', 'fakepod': 'fakepod'}
 FLASH_MB = 16
@@ -166,7 +167,7 @@ def main():
     if not re.fullmatch(r'[\w.-]+', version): die('bad version')
     notes = json.load(open(a.notes_json))
     if sorted(notes) != ['en', 'zh-CN', 'zh-TW'] or not all(isinstance(v, str) and v.strip() for v in notes.values()): die('--notes-json needs the three non-empty keys zh-TW, zh-CN, en')
-    if not a.fonts: die('--fonts DIR is needed (ui-tc.ttf ui-sc.ttf ui-ext.ttf: the fonts partition is part of every merged image)')
+    if not a.fonts: die(f'--fonts DIR is needed ({" ".join(UI_FONTS)}: the fonts partition is part of every merged image)')
     csv = csv_layout()
     if csv['factory'][0] != SLOT['app'] or csv['fonts'] != (SLOT['fonts'], 4 << 20): die(f'app/partitions.csv {csv} does not match the offsets this tool and the page use {SLOT}')
     builds = {'jc3636f118': a.build_dir, 'fakepod': a.fakepod_build_dir}
@@ -179,11 +180,11 @@ def main():
         shutil.rmtree(out)
     py = ([os.environ['ESPTOOL_PY']] if os.environ.get('ESPTOOL_PY') else [sys.executable]) + ['-m', 'esptool']
     if subprocess.run(py + ['version'], capture_output=True).returncode: die('esptool is not available: set ESPTOOL_PY=<python with esptool> (the IDF python env has it)')
-    for n in ('ui-tc.ttf', 'ui-sc.ttf', 'ui-ext.ttf'): guard_in(os.path.join(a.fonts, n))
+    for n in UI_FONTS: guard_in(os.path.join(a.fonts, n))
     tmp = tempfile.mkdtemp(prefix='release')
     try:
         fp = os.path.join(tmp, 'fonts.bin')
-        r = subprocess.run([sys.executable, os.path.join(HERE, 'gen', 'make_fontpak.py'), fp, str(csv['fonts'][1])] + [os.path.join(a.fonts, n) for n in ('ui-tc.ttf', 'ui-sc.ttf', 'ui-ext.ttf')], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'gen', 'make_fontpak.py'), fp, str(csv['fonts'][1])] + [os.path.join(a.fonts, n) for n in UI_FONTS], capture_output=True, text=True)
         if r.returncode: die('make_fontpak failed: ' + r.stdout + r.stderr)
         fonts_img = open(fp, 'rb').read()
         if a.card: card = open(a.card if os.path.abspath(a.card) == os.path.join(REPO, '.local', 'card-template.zip') else guard_in(a.card), 'rb').read()

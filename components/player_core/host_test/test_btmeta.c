@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include <stdio.h>
 #include <string.h>
 #include "pc/pc_btmeta.h"
 #include "pc_test.h"
@@ -156,6 +157,69 @@ static void test_line(void)
     CHECK(valid_utf8(b));
 }
 
+static pc_btmeta_t song(const char *title, const char *artist, uint32_t ms)
+{
+    pc_btmeta_t m;
+    memset(&m, 0, sizeof m);
+    snprintf(m.title, sizeof m.title, "%s", title);
+    snprintf(m.artist, sizeof m.artist, "%s", artist);
+    m.play_ms = ms;
+    return m;
+}
+static void feed(pc_btlyr_t *l, const char *title, const char *artist, uint32_t ms)
+{
+    const pc_btmeta_t m = song(title, artist, ms);
+    pc_btlyr_feed(l, &m);
+}
+
+static void test_lyric_lines(void)
+{
+    static pc_btlyr_t l;
+    memset(&l, 0, sizeof l);
+    feed(&l, "one", "Song - Singer", 200000);
+    CHECK_STR(l.line[2], "one");
+    CHECK_STR(l.line[1], "");
+    CHECK(l.n == 1);
+    const uint32_t s1 = l.seq;
+    feed(&l, PC_BTMETA_WAIT, "", 0);                      /* the wait mark of every track change: not a line, nothing is lost */
+    feed(&l, "one", "Song - Singer", 200000);             /* the same line again */
+    CHECK(l.seq == s1);
+    CHECK(l.n == 1);
+    feed(&l, "two", "Song - Singer", 200000);
+    feed(&l, "three", "Song - Singer", 200000);
+    feed(&l, "four", "Song - Singer", 200000);
+    CHECK_STR(l.line[0], "two");
+    CHECK_STR(l.line[1], "three");
+    CHECK_STR(l.line[2], "four");
+    CHECK(l.n == 3);
+    CHECK(l.seq != s1);
+}
+
+static void test_lyric_new_song(void)
+{
+    static pc_btlyr_t l;
+    memset(&l, 0, sizeof l);
+    feed(&l, "one", "A - X", 200000);
+    feed(&l, "two", "A - X", 200000);
+    feed(&l, "next", "B - X", 200000);                    /* another artist text */
+    CHECK_STR(l.line[1], "");
+    CHECK_STR(l.line[2], "next");
+    CHECK(l.n == 1);
+    feed(&l, "more", "B - X", 200000);
+    feed(&l, "other", "B - X", 180000);                   /* another length: another song by the same artist */
+    CHECK_STR(l.line[1], "");
+    CHECK(l.n == 1);
+    pc_btmeta_t m = song("same", "B - X", 180000);
+    snprintf(m.album, sizeof m.album, "%s", "LP");        /* another album */
+    pc_btlyr_feed(&l, &m);
+    CHECK(l.n == 1);
+    const uint32_t s = l.seq;
+    feed(&l, "", "", 0);                                  /* cleared */
+    CHECK(l.n == 0);
+    CHECK_STR(l.line[2], "");
+    CHECK(l.seq != s);
+}
+
 int main(void)
 {
     RUN(test_copy_plain_and_cut);
@@ -165,5 +229,7 @@ int main(void)
     RUN(test_put_same_bytes);
     RUN(test_put_art_handle);
     RUN(test_line);
+    RUN(test_lyric_lines);
+    RUN(test_lyric_new_song);
     return 0;
 }

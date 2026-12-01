@@ -736,6 +736,8 @@ int audio_svc_stereo(int16_t *lr, int frames)
     return frames;
 }
 void audio_svc_spectrum(float bars[64]) { audio_svc_spectrum_db(-60.0f, bars); }
+void audio_svc_diag_levels(bool on) { (void)on; }
+void audio_svc_diag_take(float *l, float *r, float *m) { if (l) *l = 0.5f; if (r) *r = 0.25f; if (m) *m = 0.125f; }   /* fixed: -6, -12, -18 dBFS */
 void audio_svc_set_post(aud_process_fn fn, void *u) { s_post_fn = fn; s_post_u = u; }
 int audio_svc_volume_last(void) { return s_vol; }
 /* One 10 ms block as the audio task makes it for the external mode's sound card (simulator): the mixer's render, the post hook (src -1 and a silent buffer when no mixer plays: the idle

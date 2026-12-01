@@ -4,7 +4,7 @@
 #include "lvgl.h"
 /* The static now-playing page of the square panel (redone 2026-11-22: no button on the screen, the nine-grid takes the taps, ui_ninegrid.h).
  * Style A (NOWFP_CARDS, 封面＋資訊): cover square top left, a row of passive status icons right of it (playing / paused, shuffle, repeat: nothing to press), title / artist / format lines
- * under it, elapsed - bar - total at the bottom. Style B (NOWFP_FULL, 全封面, the default): the cover is the whole panel and nothing else (the nine-grid's labels and bands show over it on a tap).
+ * under it, elapsed - bar - total at the bottom. Style B (NOWFP_FULL, 全封面, the default): the cover is the whole panel with one small format line at the bottom (feedback 2026-11-30; the nine-grid's labels and bands show over it on a tap).
  * NOWFP_GRID is the older page (the cover and the playing ring behind a tap): the page keeps it, and the round board has only that one.
  * One instance (the cover page); every call from the LVGL task. The page owns the cover picture (its decode and cache), this piece only draws it.
  * The bar shows the position and cannot seek: nothing in the player seeks inside a track. */

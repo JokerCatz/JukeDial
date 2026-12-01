@@ -108,6 +108,7 @@ bool (*console_app_cmd)(const char *c);
 #ifndef SIM
 #include "psa/crypto.h"
 #include "crashlog.h"
+#include "diag_svc.h"
 #include "bt_remote.h"
 #endif
 #include "pc/pc_fxapp.h"
@@ -900,6 +901,8 @@ static void run(void *arg)    /* LVGL context */
     else if (!strncmp(c, "fxbench", 7) && (!c[7] || c[7] == ' ')) fx_bench(c[7] ? c + 8 : "");   /* CPU cost of each sound-effect app (spec §11 M1); the instrument boot has no fx chain */
     else if (!strcmp(c, "tasks")) tasks_top();
     else if (!strcmp(c, "stack")) printf("APP stack lvgl=%u\n", (unsigned)uxTaskGetStackHighWaterMark(NULL));   /* run() is on the LVGL task; the mark is the least free stack since boot, in bytes (IDF: StackType_t is uint8_t) */
+    else if (!strcmp(c, "diag")) diag_print();               /* the diagnostics record: say the state now and write */
+    else if (!strcmp(c, "diag on") || !strcmp(c, "diag off")) diag_set(c[6] == 'n');
     else if (!strcmp(c, "crashlog")) crashlog_print_tail();   /* last lines of /sdcard/_player/logs/crash.txt */
     else if (!strncmp(c, "crashtest", 9) && (!c[9] || c[9] == ' ')) crashlog_test(c[9] ? c + 10 : "");   /* needs /sdcard/.crashtest */
     else if (!strcmp(c, "safeshow")) {   /* player only; shows what safe mode shows: a fresh empty screen (the pages and their taps are not on it), then the three lines; leave with {"op":"reboot"} */
@@ -965,7 +968,7 @@ static void run(void *arg)    /* LVGL context */
         snprintf(s_uiwarn, sizeof s_uiwarn, "%s", c + 7);
         ui_push_warning(s_uiwarn);
     }
-    else if (!strcmp(c, "uistrip")) printf("APP strip shown=%d\n", ui_strip_shown());
+    else if (!strcmp(c, "uistrip")) printf("APP strip shown=%d\nAPP striptext %s\n", ui_strip_shown(), ui_strip_text());
 #endif
     else if (sscanf(c, "uipush %63s", buf64) == 1) {   /* leak cycles: open a screen the console has no command for */
         extern const ui_screen_t scr_colors;

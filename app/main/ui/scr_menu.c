@@ -22,17 +22,17 @@ static void open_source(const ui_screen_t *page, unsigned mask)
 static void pick(int idx)
 {
     printf("APP menu pick=%d\n", idx);
-    if (idx == M_MP3 && !g_sd_ok) { ui_push_warning(T(S_NO_TF_CARD) /* No TF card */); return; }
+    if (idx == M_MP3 && !g_sd_ok) { ui_push_warning(scr_tfcard_missing_text()); return; }
     if (idx == M_MP3) { open_source(&scr_mp3, 1u << NOW_SRC_MP3); return; }
-    if (idx == M_NOISE) { if (!g_sd_ok) { ui_push_warning(T(S_NO_TF_CARD) /* No TF card */); return; } open_source(&scr_noise, 1u << NOW_SRC_NOISE | 1u << NOW_SRC_COLOR); return; }
-    if (idx == M_CHIP) { if (!g_sd_ok) { ui_push_warning(T(S_NO_TF_CARD) /* No TF card */); return; } open_source(&scr_chip, 1u << NOW_SRC_CHIP); return; }
+    if (idx == M_NOISE) { if (!g_sd_ok) { ui_push_warning(scr_tfcard_missing_text()); return; } open_source(&scr_noise, 1u << NOW_SRC_NOISE | 1u << NOW_SRC_COLOR); return; }
+    if (idx == M_CHIP) { if (!g_sd_ok) { ui_push_warning(scr_tfcard_missing_text()); return; } open_source(&scr_chip, 1u << NOW_SRC_CHIP); return; }
     if (idx == M_FAVS) { ui_push(&scr_favs, NULL); return; }
     if (idx == M_FX) { ui_push(&scr_fx, NULL); return; }
     if (idx == M_SETTINGS) { ui_push(&scr_settings, NULL); return; }
     if (idx == M_BT) { open_source(&scr_bt, 1u << NOW_SRC_BT); return; }   /* the phone's stream (speaker mode) or a broadcast (listening) plays: its playing page, as every other source; nothing streams: the Bluetooth page with the waiting status */
     if (idx == M_RADIO) { open_source(&scr_radio, 1u << NOW_SRC_RADIO); return; }
     if (idx == M_CLOCK) { ui_push(&scr_clock, NULL); return; }
-    if (idx == M_ALBUM) { if (!g_sd_ok) { ui_push_warning(T(S_NO_TF_CARD) /* No TF card */); return; } ui_push(&scr_album, NULL); return; }
+    if (idx == M_ALBUM) { if (!g_sd_ok) { ui_push_warning(scr_tfcard_missing_text()); return; } ui_push(&scr_album, NULL); return; }
     if (idx == M_TOOLS) { ui_push(&scr_tools, NULL); return; }   /* Fortune is inside Tools (2026-11-11) */
     if (idx == M_INST) { instrument_request(); return; }   /* another app: reboots into it */
 }

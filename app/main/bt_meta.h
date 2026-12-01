@@ -25,6 +25,7 @@ void bt_meta_wake(void);                 /* any task: a phone queued an event (t
 void bt_meta_event(pc_bma_ev_t *ev);     /* LVGL task (from poll): now_ms is filled in here */
 void bt_meta_bind(now_ops_t *ops);       /* the stream's now_ops: they follow the track (title, cover, details, the low-memory note) */
 const pc_btmeta_t *bt_meta_get(void);    /* NULL until a title is known */
+const pc_btlyr_t *bt_meta_lyrics(void); /* the title lines of this song, newest last (the lyrics page); n 0: none yet */
 bool bt_meta_art(const uint8_t **jpg, uint32_t *len);   /* the cover JPEG of the current handle; false: none (the page's placeholder) */
 bool bt_meta_title(char *out, size_t cap);   /* the now page's band ("title  -  artist"); false: no title known */
 void bt_meta_open_info(void);            /* the details page of the phone's track (scr_meta, arg -1) */

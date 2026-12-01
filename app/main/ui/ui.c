@@ -373,7 +373,7 @@ void ui_boxes_clip(void) { boxes(true); }
 const ui_screen_t *ui_top(void) { return s_depth ? s_stack[s_depth - 1].s : NULL; }
 bool ui_visual_paused(lv_obj_t *page_root)
 {
-    return !s_wake.screen_on || ui_popring_ring() || ui_ninegrid_shown() || (page_root && ui_top_root() != page_root);
+    return !s_wake.screen_on || ui_popring_ring() || ui_ninegrid_covers() || (page_root && ui_top_root() != page_root);
 }
 lv_obj_t *ui_top_root(void) { return s_depth ? s_stack[s_depth - 1].root : NULL; }
 const ui_screen_t *ui_layer(int i) { return i >= 0 && i < s_depth ? s_stack[i].s : NULL; }
@@ -815,6 +815,9 @@ static void strip_show(const char *text, bool warning)
     if (!warning) { s_strip_t = lv_timer_create(strip_timeout, UI_HOLD_MS, NULL); lv_timer_set_repeat_count(s_strip_t, 1); }
 }
 bool ui_strip_shown(void) { return s_strip != NULL; }
+#ifdef SIM
+const char *ui_strip_text(void) { return s_strip ? lv_label_get_text(lv_obj_get_child(s_strip, 0)) : ""; }   /* as drawn: a text cut at two lines ends in dots */
+#endif
 static void push_msg(const char *text, bool warn)   /* the icon flag is set before ui_push builds the page */
 {
     if (UI_ROUND) {

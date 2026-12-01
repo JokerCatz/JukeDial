@@ -3,6 +3,7 @@
  * console, soak log, guard, the radio memory test. Services are the fakes in fake_*.c. Called once, after the display exists. */
 #include <stdio.h>
 #include <string.h>
+#include "diag_svc.h"
 #include "audio_svc.h"
 #include "speed_svc.h"
 #include "album_svc.h"
@@ -141,6 +142,7 @@ void sim_boot(lv_display_t *disp)
     album_svc_start(!strcmp(cfg_str("now_view", "cover"), "album"));
     fx_svc_start();
     sleep_timer_start();
+    diag_start(0);
     wifi_svc_init();
     bt_svc_start();
     ui_volume_hook = audio_svc_set_volume;

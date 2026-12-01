@@ -9,6 +9,7 @@
 typedef void (*player_event_fn)(const aud_event_t *e);
 enum { NOW_SRC_OTHER = 0, NOW_SRC_MP3, NOW_SRC_CHIP, NOW_SRC_NOISE, NOW_SRC_COLOR, NOW_SRC_RADIO, NOW_SRC_BT };   /* now_ops_t.src; OTHER: no menu entry of its own (clock alarm, test tone); BT: the stream that comes in over Bluetooth (speaker mode, Auracast listening): the main menu's Bluetooth cell */
 enum { NOW_MODE_SHUFFLE, NOW_MODE_ORDER, NOW_MODE_ONE };   /* now_ops_t.mode_kind: shuffle / in order (loops) / repeat one */
+#define NOW_COVER_WAIT UINT32_MAX
 typedef struct {
     void (*title)(char *out, size_t cap);
     bool (*cover)(char *path, size_t cap, uint32_t *apic_off, uint32_t *apic_len);   /* NULL / false: no cover; true with apic_len 0: no embedded picture, an image file next to path may be the cover (thumb_svc, hires T8c) */
@@ -29,6 +30,7 @@ typedef struct {
     bool no_art;                 /* white noise: no cover, the name in the middle, nothing turns */
     bool (*cover_jpeg)(const uint8_t **jpg, uint32_t *len);   /* a cover held in memory (the phone's AVRCP cover art), used when cover gives none; thumb_svc copies it */
     void (*cover_done)(bool shown, bool low_mem);   /* NULL: not told. The decode of cover_jpeg ended: shown, or refused for low internal memory (else broken) */
+    uint32_t (*cover_ver)(void);    /* NULL: not told. Names the cover_jpeg picture: while the number stays, a change (a new title) keeps the picture on the page, no new decode. 0: no picture; NOW_COVER_WAIT: the new track's data is still on its way, whatever is on the page stays */
     const char *(*cover_note)(void);   /* NULL / returns NULL: no note. A short dim text under the cover (the honest state of a cover that cannot be shown) */
 } now_ops_t;
 

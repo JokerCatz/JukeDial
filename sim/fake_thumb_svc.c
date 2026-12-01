@@ -247,6 +247,7 @@ uint32_t thumb_svc_request_jpeg(const uint8_t *jpg, uint32_t len, thumb_cb cb, v
     if (!jpg || !len) return 0;
     uint32_t h = 2166136261u;
     for (uint32_t i = 0; i < len; i++) h = (h ^ jpg[i]) * 16777619u;
+    printf("SIM thumb jpeg ask=%08x\n", (unsigned)h);          /* every decode of the phone's cover that is asked for */
     s_pend.active = true;
     s_pend.waiting = false;                      /* a hi-res wait for a library cover is superseded too */
     s_pend.req = ++s_req;

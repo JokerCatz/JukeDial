@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-/* The static now-playing page of the square panel (header: now_fp.h). Style A (封面＋資訊): cover + status icons + text block + time row, nothing to tap. Style B (全封面): the bare cover.
+/* The static now-playing page of the square panel (header: now_fp.h). Style A (封面＋資訊): cover + status icons + text block + time row, nothing to tap. Style B (全封面): the cover with one small format line.
  * Taps come from the nine-grid (ui_ninegrid.c, attached by scr_now.c). The geometry is ui_geom.h's UI_NOW* names (square column); this file only places things by them.
  * No transition, no pressed look: everything is drawn once and changed only when a value changes. */
 #include "now_fp.h"
@@ -47,7 +47,8 @@ int nowfp_cover_size(void) { return 0; }
 enum { B_PLAY, B_SHUF, B_REP, B_N };          /* the passive status icons of style A: playing / paused, shuffle, repeat */
 EXT_RAM_BSS_ATTR static struct {                  /* one instance; PSRAM (no internal RAM) */
     lv_obj_t *root, *cov, *img, *note;
-    lv_obj_t *title, *line2, *line3, *t_el, *t_tot, *bar, *sl_ico, *sl_txt;   /* style A only (style B is the bare cover: no label) */
+    lv_obj_t *title, *line2, *line3, *t_el, *t_tot, *bar, *sl_ico, *sl_txt;   /* style A only */
+    lv_obj_t *fline;                               /* style B's only words: the format, one small line at the bottom */
     lv_obj_t *ico[B_N];
     int style;
     bool icons;                                    /* the icon font loaded: glyphs; else LVGL's own symbols */
@@ -159,12 +160,17 @@ static void refresh_now(void)
     aud_info_t a;                                  /* the format line: the format name, the depth when known, the source's own rate (the status page's words) */
     audio_svc_info(&a);
     char f[64] = "";
-    if (a.fmt && a.fmt[0]) {
+    if (a.fmt && a.fmt[0] && !(o && o->src == NOW_SRC_BT)) {   /* over Bluetooth the engine plays its own mixer source: its "format" is not the phone's stream */
         size_t n = (size_t)snprintf(f, sizeof f, "%s", a.fmt);
         if (a.src_bits && n < sizeof f) n += (size_t)snprintf(f + n, sizeof f - n, " · %u bit", (unsigned)a.src_bits);
         if (a.src_rate && n < sizeof f) { char r[24]; pc_nowinfo_rate(a.src_rate, r, sizeof r); snprintf(f + n, sizeof f - n, " · %s", r); }
     }
-    if (strcmp(f, s.fmt)) { snprintf(s.fmt, sizeof s.fmt, "%s", f); lines(); }
+    if (strcmp(f, s.fmt)) {
+        snprintf(s.fmt, sizeof s.fmt, "%s", f);
+        lines();
+        if (s.fline) lv_label_set_text(s.fline, s.fmt);
+    }
+    show(s.fline, s.fmt[0] && !ui_visual_paused(NULL));   /* the nine-grid's cells and the playing ring are see-through: the line makes way */
     const int left = sleep_timer_left_s();        /* the sleep timer's remaining time: the rim arc has no place here */
     if (left >= 0) { fmt_time(t, sizeof t, (int32_t)left * 1000); set_if(s.sl_txt, s.sl, sizeof s.sl, t); }
     if ((left >= 0) != (s.sleep_on > 0)) {
@@ -261,6 +267,21 @@ lv_obj_t *nowfp_create(lv_obj_t *parent, int style)
     lv_obj_set_style_text_color(s.note, UI_DIM, 0);
     lv_obj_align(s.note, LV_ALIGN_BOTTOM_MID, 0, full ? -UI_H / 3 : -UI_NOW_M);
     lv_obj_add_flag(s.note, LV_OBJ_FLAG_HIDDEN);
+
+    if (full) {                                    /* on a dim pill so it reads on any cover */
+        s.fline = lv_label_create(s.root);
+        lv_obj_set_style_text_font(s.fline, fm, 0);
+        lv_obj_set_style_text_color(s.fline, UI_FG, 0);
+        lv_obj_set_style_bg_color(s.fline, UI_BG, 0);
+        lv_obj_set_style_bg_opa(s.fline, LV_OPA_60, 0);
+        lv_obj_set_style_radius(s.fline, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_pad_hor(s.fline, 12, 0);
+        lv_obj_set_style_pad_ver(s.fline, 2, 0);
+        lv_obj_align(s.fline, LV_ALIGN_BOTTOM_MID, 0, -UI_NOW_M);
+        lv_obj_remove_flag(s.fline, LV_OBJ_FLAG_CLICKABLE);
+        lv_label_set_text(s.fline, "");
+        lv_obj_add_flag(s.fline, LV_OBJ_FLAG_HIDDEN);
+    }
 
     s.sleep_on = -1;
     s.bar_v = -1;

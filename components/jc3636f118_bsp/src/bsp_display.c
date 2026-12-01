@@ -129,6 +129,7 @@ esp_lcd_panel_handle_t bsp_display_panel(void) { return s_panel; }
 void bsp_display_release_dma(void) { if (s_panel) esp_lcd_panel_disp_on_off(s_panel, true); }
 
 void bsp_display_flush_stat(void) {}
+uint32_t bsp_display_flush_errors(void) { return 0; }
 
 uint32_t bsp_display_fps(void)
 {
