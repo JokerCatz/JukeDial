@@ -770,8 +770,8 @@ static void hp_ldac_stream(uint32_t gen)
     const uint32_t rate = s_link_rate;
     int mtu = cfg_int("ldac_test_mtu", 0) > 0 ? cfg_int("ldac_test_mtu", 0) : s_hp_mtu;   /* TEST: pretend a small MTU */
     if (!pc_btc_fits_mtu(PC_BTC_LDAC, mtu)) {          /* libldac needs one whole 2-DH5 packet at every rate */
-        printf("APP bt hp LDAC needs mtu >= %d, link mtu=%d\n", PC_LDAC_MTU_MIN, mtu);
-        diag_log("bt hp LDAC needs mtu >= %d, link mtu=%d", PC_LDAC_MTU_MIN, mtu);
+        printf("APP bt hp LDAC needs mtu >= %d, link mtu=%d (L2CAP %d)\n", PC_LDAC_MTU_MIN - PC_A2DP_HDR, mtu, pc_ldac_lib_mtu(mtu));
+        diag_log("bt hp LDAC needs mtu >= %d, link mtu=%d (L2CAP %d)", PC_LDAC_MTU_MIN - PC_A2DP_HDR, mtu, pc_ldac_lib_mtu(mtu));
         hp_codec_failed(PC_BTC_LDAC, "MTU 太小", "MTU too small");
         return;
     }
@@ -781,7 +781,7 @@ static void hp_ldac_stream(uint32_t gen)
     int lv = abr.level;
     size_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), before_ps = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     HANDLE_LDAC_BT h = ldacBT_get_handle();
-    if (!h || ldacBT_init_handle_encode(h, s_hp_mtu, LDACBT_EQMID_SQ, LDACBT_CHANNEL_MODE_STEREO, LDACBT_SMPL_FMT_S16, (int)rate)) {
+    if (!h || ldacBT_init_handle_encode(h, pc_ldac_lib_mtu(s_hp_mtu), LDACBT_EQMID_SQ, LDACBT_CHANNEL_MODE_STEREO, LDACBT_SMPL_FMT_S16, (int)rate)) {
         printf("APP bt hp encoder=LDAC init failed err=%d mtu=%u\n", h ? ldacBT_get_error_code(h) : -1, s_hp_mtu);
         if (h) ldacBT_free_handle(h);
         hp_codec_failed(PC_BTC_LDAC, "初始化失敗", "init failed");
@@ -1039,6 +1039,10 @@ void hp_encode_task(void *arg)
         uint32_t ts = 0;
         int64_t next = esp_timer_get_time();
         uint32_t under = 0, sent = 0, fails = 0, toobig = 0;
+        pc_aac_adapt_t ad;                                 /* AAC: a frame that still does not fit steps the rate down */
+        pc_aac_adapt_init(&ad, bps, pc_aac_min_bps(s_link_rate));
+        int maxframe = 0;                                  /* the largest encoded frame (the diag line: how far the peaks reach) */
+        bool gave_up = false;                              /* said once (the stock build has no other codec to go to) */
 #if JC_LDAC
         uint32_t drops0 = 0, fails0 = 0;
         esp_a2d_source_get_tx_stats(NULL, &drops0);
@@ -1062,6 +1066,7 @@ void hp_encode_task(void *arg)
                 esp_audio_enc_in_frame_t in = { .buffer = pcm, .len = (uint32_t)in_sz };
                 esp_audio_enc_out_frame_t o = { .buffer = frame, .len = (uint32_t)out_sz };
                 if (esp_audio_enc_process(enc, &in, &o) != ESP_AUDIO_ERR_OK || !o.encoded_bytes) break;
+                if ((int)o.encoded_bytes > maxframe) maxframe = (int)o.encoded_bytes;
                 if (len + (int)o.encoded_bytes > maxlen || len + (int)o.encoded_bytes > 2048) { /* next packet */
                     if (!nf) { big = (int)o.encoded_bytes; break; }
                 }
@@ -1074,6 +1079,22 @@ void hp_encode_task(void *arg)
                 if (big) {                                     /* a frame the link cannot carry: said, and dropped in real time (the ring is not eaten faster than it plays) */
                     if ((toobig++ & 255) == 0) printf("APP bt hp %s frame too big len=%d max=%d dropped=%lu\n", aac ? "AAC" : "SBC", big, maxlen, (unsigned long)toobig);
                     if ((toobig & 1023) == 1) diag_log("bt hp %s frame too big len=%d max=%d dropped=%lu", aac ? "AAC" : "SBC", big, maxlen, (unsigned long)toobig);
+                    int nb = aac ? pc_aac_adapt_oversize(&ad, (uint32_t)(esp_timer_get_time() / 1000)) : 0;
+                    if (nb > 0) {
+                        esp_audio_err_t sr = esp_audio_enc_set_bitrate(enc, nb);
+                        printf("APP bt hp AAC bitrate step %d -> %d len=%d max=%d rc=%d\n", bps, nb, big, maxlen, sr);
+                        diag_log("bt hp AAC bitrate step %d -> %d len=%d max=%d rc=%d", bps, nb, big, maxlen, sr);
+                        if (sr == ESP_AUDIO_ERR_OK) bps = nb;
+                        else pc_aac_adapt_refused(&ad, bps);   /* the encoder keeps the old rate: say that, step no further */
+                    } else if (nb == PC_AAC_GIVE_UP && !gave_up) {
+                        gave_up = true;
+                        printf("APP bt hp AAC frames still too big at %d bps (max frame %d, room %d): leaving AAC\n", bps, maxframe, maxlen);
+                        diag_log("bt hp AAC give up bps=%d maxframe=%d max=%d toobig=%lu", bps, maxframe, maxlen, (unsigned long)toobig);
+#if JC_LDAC
+                        hp_codec_failed(PC_BTC_AAC, "封包放不下", "frames too big");   /* SBC (or another codec) after a reconnect */
+                        break;
+#endif
+                    }
                     ts += (uint32_t)fs;
                     next += (int64_t)fs * 1000000 / s_link_rate;
                     int64_t wait = next - esp_timer_get_time();
@@ -1106,7 +1127,7 @@ void hp_encode_task(void *arg)
             next += (int64_t)nf * fs * 1000000 / s_link_rate;          /* real time */
             int64_t wait = next - esp_timer_get_time();
             if (wait > 2000) vTaskDelay(pdMS_TO_TICKS(wait / 1000));
-            if ((sent & 1023) == 0 && sent) diag_log("bt hp %s sent=%lu underflows=%lu toobig=%lu txfail=%lu", aac ? "AAC" : "SBC", (unsigned long)sent, (unsigned long)under, (unsigned long)toobig, (unsigned long)fails);
+            if ((sent & 1023) == 0 && sent) diag_log("bt hp %s sent=%lu underflows=%lu toobig=%lu txfail=%lu bps=%d maxframe=%d", aac ? "AAC" : "SBC", (unsigned long)sent, (unsigned long)under, (unsigned long)toobig, (unsigned long)fails, bps, maxframe);
             if ((sent & 255) == 0 && sent) {
 #if JC_LDAC
                 uint32_t d = 0;
@@ -1244,7 +1265,8 @@ static void hp_a2d_event(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)   /* BTC 
             snprintf(s_status, sizeof s_status, "%s", T(S_HEADPHONES_GONE_3_5_MM_OUT) /* 耳機已斷線（3.5mm 輸出） */);
         }
         printf("APP bt hp state=%d mtu=%u\n", p->conn_stat.state, s_hp_mtu);
-        diag_log("bt hp state=%d mtu=%u skip_mask=0x%x", p->conn_stat.state, s_hp_mtu, s_hp_skip);
+        diag_log("bt hp state=%d mtu=%u skip_mask=0x%x rsn=%d", p->conn_stat.state, s_hp_mtu, s_hp_skip,
+                 p->conn_stat.state == ESP_A2D_CONNECTION_STATE_DISCONNECTED ? (int)p->conn_stat.disc_rsn : -1);
         break;
     case ESP_A2D_MEDIA_CTRL_ACK_EVT:
         printf("APP bt hp media cmd=%d status=%d\n", p->media_ctrl_stat.cmd, p->media_ctrl_stat.status);

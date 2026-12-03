@@ -17,16 +17,37 @@ int pc_btc_order(unsigned built, pc_btc_t out[PC_BTC_N]);
  * (AAC, SBC). Only the owner may read the audio ring. */
 typedef enum { PC_ENC_NONE, PC_ENC_STD, PC_ENC_VENDOR } pc_btc_enc_t;
 pc_btc_enc_t pc_btc_encoder(pc_btc_t c);
-/* whether a codec can stream over a media channel of this MTU. libldac always fills one 2-DH5 packet (679 octets,
- * ldacBT_assert_mtu) at every bit rate, so a lower LDAC rate does not help; aptX packets shrink to the MTU. */
+/* whether a codec can stream over a media channel of this MTU. `mtu` is always the stack's audio_mtu: the codec payload
+ * room, i.e. the L2CAP MTU less the RTP header (12) and the media payload header (1) - Bluedroid takes both off
+ * before it reports it. libldac always fills one 2-DH5 packet (679 octets of L2CAP payload, ldacBT_assert_mtu) at
+ * every bit rate, so a lower LDAC rate does not help; aptX packets shrink to the MTU. */
+#define PC_A2DP_HDR 13
 #define PC_LDAC_MTU_MIN 679
 bool pc_btc_fits_mtu(pc_btc_t c, int mtu);
+int pc_ldac_lib_mtu(int mtu);   /* the L2CAP MTU libldac's init is handed (audio_mtu + PC_A2DP_HDR, as AOSP does) */
 /* the AAC bit rate for a link: one frame (1024 samples) goes in one packet and the stack does not fragment it, so the
- * average frame takes at most 80 % of pkt_max (the frame bytes a packet has room for); never above 256k or the sink's
- * negotiated ceiling peer_bps (0 = not told), never below PC_AAC_MIN_BPS; whole kbit. */
+ * average frame takes at most PC_AAC_FILL_PCT of pkt_max (the frame bytes a packet has room for; the encoder's frames
+ * reach 1.53x the average, diag 2026-12-04); never above 256k or the sink's negotiated ceiling peer_bps (0 = not
+ * told), never below the encoder's floor pc_aac_min_bps(rate); whole kbit. */
 #define PC_AAC_MAX_BPS 256000
 #define PC_AAC_MIN_BPS 64000
+#define PC_AAC_FILL_PCT 65
 int pc_aac_bitrate(uint32_t rate, int pkt_max, uint32_t peer_bps);
+/* the Espressif AAC encoder's lowest stereo bit rate (esp_aac_enc.h: twice the mono minimum; 114k at 44.1 kHz, 118k
+ * at 48); PC_AAC_MIN_BPS for a rate it does not list */
+int pc_aac_min_bps(uint32_t rate);
+/* a frame that still does not fit (the Espressif encoder has no peak-rate cap): step the rate down 15 % at once, then
+ * at most once per PC_AAC_STEP_GAP_MS, never below `floor`. With nothing left (at the floor, or the encoder refused a
+ * new rate: pc_aac_adapt_refused) PC_AAC_GIVEUP_FRAMES more oversize frames, none more than PC_AAC_GIVEUP_WIN_MS apart (a longer
+ * gap starts the count over), give PC_AAC_GIVE_UP: the caller leaves AAC for this headset. Per stream. */
+#define PC_AAC_STEP_GAP_MS 1000
+#define PC_AAC_GIVEUP_FRAMES 20
+#define PC_AAC_GIVEUP_WIN_MS 10000
+#define PC_AAC_GIVE_UP (-1)
+typedef struct { int bps, floor, steps, over_at_end; uint32_t last_ms, last_over_ms; bool stuck; } pc_aac_adapt_t;
+void pc_aac_adapt_init(pc_aac_adapt_t *a, int bps, int floor);
+int pc_aac_adapt_oversize(pc_aac_adapt_t *a, uint32_t now_ms);   /* the new rate, 0 when it stays, or PC_AAC_GIVE_UP */
+void pc_aac_adapt_refused(pc_aac_adapt_t *a, int bps_in_use);    /* the encoder kept bps_in_use: no more steps */
 
 /* ---- LDAC ---- */
 /* quality levels the player uses, best first: 990 / 660 / 492 / 330 kbps at 48 kHz (909 / 606 / 452 / 303 at
@@ -37,8 +58,8 @@ typedef struct { int kbps; int frame_bytes; int frames_per_packet; } pc_ldac_lev
 const pc_ldac_level_t *pc_ldac_level(int i);              /* NULL out of range */
 int pc_ldac_level_for_kbps(int kbps);                     /* best level not above kbps (330 and less: the last) */
 int pc_ldac_kbps(int frame_bytes, uint32_t rate);         /* on-air payload bit rate of one frame size */
-/* frames libldac puts in one packet: its 2-DH5 budget (679 - 18 octets), and no more than the link MTU allows
- * after the RTP (12) and the media payload header (1) */
+/* frames libldac puts in one packet: its 2-DH5 budget (679 - 18 octets), and no more than the link's payload room
+ * (the audio_mtu, headers already taken off) */
 int pc_ldac_frames_per_packet(int frame_bytes, int mtu);
 
 /* adaptive bit rate. Inputs per call: the source queue depth (packets waiting), packets the stack or the send

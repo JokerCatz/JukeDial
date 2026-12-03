@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026.12.04 — fixes from the second user reports (diagnostics logs)
+
+Fixed, tested on the host and in the simulator only (not yet confirmed with the reporters' headsets):
+- Bluetooth AAC on headphones with a small packet size (A9 Ultra): 2026.12.01 still dropped 4-8 % of the audio, because the encoder makes some frames up to 1.5 times the average. The AAC bit rate now leaves that room (144 kbps on such headphones, 218 kbps on most others) and steps down by itself if a frame still does not fit; if it still does not fit at the encoder's lowest rate, the player leaves AAC for that headset until the next start (SBC or another codec).
+- LDAC on headphones whose packet size is exactly LDAC's minimum (Comfo CC) was refused with "MTU too small": the check counted the packet headers twice. It now streams LDAC.
+- FakePod, spectrum page: the nine-grid's cells are plain half see-through again instead of a checkerboard (about 15 KB less PSRAM).
+- The Simplified Chinese help of the nine-grid was out of date in 2026.12.01; it now matches the other two languages.
+
+Diagnostics log: it also says why a headset connection ended, the AAC bit rate in use and the largest AAC frame.
+
+The TF card pack is unchanged: keep the card from 2026.12.01 (its `pack.txt` still says 2026.12.01; that is expected).
+
+Not resolved: noise on the wired output while charging over USB (cause unknown), part of the spectrum missing on one FakePod (not reproduced). After a start-up, a headset that is not on yet takes up to a minute to be found (it retries 3, 6, 12 ... s apart); the log now records why each try ended. The playing position is still not kept across a power-off.
+
 ## 2026.12.01 — fixes from the first user reports
 
 Fixed, tested in the simulator and on the host only (not yet confirmed on a device with the reporter's headset or phone):

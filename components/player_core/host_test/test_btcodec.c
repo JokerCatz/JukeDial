@@ -37,6 +37,9 @@ static void test_ldac_levels(void)
     CHECK_EQ_INT(pc_ldac_kbps(110, 44100), 303);
     CHECK_EQ_INT(pc_ldac_frames_per_packet(330, 500), 1);              /* a small MTU: fewer frames */
     CHECK_EQ_INT(pc_ldac_frames_per_packet(110, 500), 4);
+    /* the MTU is the codec payload room the stack reports (L2CAP MTU - 12 RTP - 1 media header): a sink whose
+     * L2CAP MTU is exactly libldac's 679 reports 666 and still takes whole 2-DH5 packets (diag 2026-12-04) */
+    for (int i = 0; i < PC_LDAC_LEVELS; i++) CHECK_EQ_INT(pc_ldac_frames_per_packet(fb[i], 666), fpp[i]);
     CHECK(pc_ldac_level(4) == NULL);
     CHECK_EQ_INT(pc_ldac_level_for_kbps(990), 0);
     CHECK_EQ_INT(pc_ldac_level_for_kbps(800), 1);
@@ -165,11 +168,16 @@ static void test_encoder_and_mtu(void)
     CHECK_EQ_INT(pc_btc_encoder(PC_BTC_SBC), PC_ENC_STD);
     CHECK_EQ_INT(pc_btc_encoder(PC_BTC_NONE), PC_ENC_NONE);
     CHECK_EQ_INT(pc_btc_encoder(PC_BTC_N), PC_ENC_NONE);
-    /* libldac always fills one 2-DH5 packet (679 octets), whatever the bit rate */
+    /* libldac always fills one 2-DH5 packet (679 octets of L2CAP payload), whatever the bit rate. The MTU given here
+     * is the stack's audio_mtu: the L2CAP MTU less the RTP header and the media payload header (13). Diag
+     * 2026-12-04: a sink with an L2CAP MTU of 679 reported 666 and was refused. */
+    CHECK_EQ_INT(PC_A2DP_HDR, 13);
     CHECK(pc_btc_fits_mtu(PC_BTC_LDAC, 995));
-    CHECK(pc_btc_fits_mtu(PC_BTC_LDAC, PC_LDAC_MTU_MIN));
-    CHECK(!pc_btc_fits_mtu(PC_BTC_LDAC, PC_LDAC_MTU_MIN - 1));
+    CHECK(pc_btc_fits_mtu(PC_BTC_LDAC, 666));
+    CHECK(!pc_btc_fits_mtu(PC_BTC_LDAC, 665));
     CHECK(!pc_btc_fits_mtu(PC_BTC_LDAC, 600));
+    CHECK_EQ_INT(pc_ldac_lib_mtu(666), PC_LDAC_MTU_MIN);   /* what libldac's own check is handed */
+    CHECK_EQ_INT(pc_ldac_lib_mtu(995), 1008);
     /* aptX shrinks its packets to the MTU; it needs room for one codeword (and the RTP header for HD) */
     CHECK(pc_btc_fits_mtu(PC_BTC_APTX, 600));
     CHECK(pc_btc_fits_mtu(PC_BTC_APTX_HD, 600));
@@ -477,33 +485,82 @@ static void test_reconnect_backoff(void)
 }
 
 /* AAC goes one frame per packet and the stack cannot fragment it: the bit rate has to fit the link. A frame is 1024
- * samples; frames vary around the average, so the average takes at most 80 % of the packet. */
+ * samples; the Espressif encoder's frames vary around the average (diag 2026-12-04, A9 Ultra, 646 B of room at
+ * 177k: frames of 695 and 784 B, 1.53x the 514 B average, 4-8 % dropped), so the average takes at most 65 %. */
 static void test_aac_bitrate(void)
 {
-    /* links that already worked keep 256k: the logged MTU 995 leaves 975 for the frame */
-    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 0), 256000);
-    CHECK_EQ_INT(pc_aac_bitrate(48000, 975, 0), 256000);
-    /* the L2CAP default MTU (672) reports 659 and leaves 639: a 256k frame at 44.1k (743 B on average) never fits */
+    /* the reported case: a 1.53x frame now fits */
+    int br = pc_aac_bitrate(44100, 646, 0);
+    CHECK_EQ_INT(br, 144000);
+    CHECK((int64_t)br * 1024 / 8 / 44100 * 153 / 100 <= 646);
+    /* the logged MTU 995 leaves 975 for the frame */
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 0), 218000);
+    CHECK_EQ_INT(pc_aac_bitrate(48000, 975, 0), 237000);
     const int rates[2] = { 44100, 48000 };
     for (int r = 0; r < 2; r++)
-        for (int room = 400; room <= 975; room++) {
-            int br = pc_aac_bitrate((uint32_t)rates[r], room, 0);
-            CHECK((int64_t)br * 1024 / 8 / rates[r] <= room * 80 / 100);
-            CHECK(br % 1000 == 0 && br <= 256000);
+        for (int room = 400; room <= 1200; room++) {
+            int b = pc_aac_bitrate((uint32_t)rates[r], room, 0);
+            CHECK(b >= pc_aac_min_bps((uint32_t)rates[r]));
+            if (b > pc_aac_min_bps((uint32_t)rates[r])) CHECK((int64_t)b * 1024 / 8 / rates[r] <= room * 65 / 100);
+            CHECK(b % 1000 == 0 && b <= 256000);
         }
-    CHECK_EQ_INT(pc_aac_bitrate(44100, 639, 0), 176000);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 639, 0), 142000);
     /* the sink's own ceiling (the negotiated bit rate field; 0 = it did not say) */
     CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 192000), 192000);
-    CHECK_EQ_INT(pc_aac_bitrate(44100, 639, 192000), 176000);
-    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 320000), 256000);
-    /* never below the floor, whatever the inputs say */
-    CHECK_EQ_INT(pc_aac_bitrate(44100, 100, 0), PC_AAC_MIN_BPS);
-    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 8000), PC_AAC_MIN_BPS);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 639, 192000), 142000);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 975, 320000), 218000);
+    /* never below the encoder's own floor (esp_aac_enc.h: twice the mono minimum), whatever the inputs say */
+    CHECK_EQ_INT(pc_aac_min_bps(44100), 114000);
+    CHECK_EQ_INT(pc_aac_min_bps(48000), 118000);
+    CHECK_EQ_INT(pc_aac_min_bps(32000), 66000);
+    CHECK_EQ_INT(pc_aac_min_bps(12345), PC_AAC_MIN_BPS);
+    CHECK_EQ_INT(pc_aac_bitrate(44100, 100, 0), 114000);
+    CHECK_EQ_INT(pc_aac_bitrate(48000, 975, 8000), 118000);
+}
+
+/* a frame that still does not fit: the rate steps down 15 % at once, then at most once per PC_AAC_STEP_GAP_MS (the
+ * encoder needs a moment to settle), never below the floor; the stream starts over at the planned rate */
+static void test_aac_adapt(void)
+{
+    pc_aac_adapt_t a;
+    pc_aac_adapt_init(&a, 144000, 64000);
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 5000), 122000);          /* first oversize frame: at once */
+    CHECK_EQ_INT(a.bps, 122000);
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 5000 + PC_AAC_STEP_GAP_MS - 1), 0);   /* too soon: stays */
+    CHECK_EQ_INT(a.bps, 122000);
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 5000 + PC_AAC_STEP_GAP_MS), 103000);
+    CHECK_EQ_INT(a.steps, 2);
+    /* the reported link: 144k at 44.1 kHz reaches the encoder's floor in two steps */
+    pc_aac_adapt_init(&a, 144000, pc_aac_min_bps(44100));
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 0), 122000);
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, PC_AAC_STEP_GAP_MS), 114000);   /* clamped to the floor */
+    /* at the floor: nothing left; after PC_AAC_GIVEUP_FRAMES more oversize frames, give up (the caller falls back to
+     * another codec, SBC was clean on the same headset) */
+    for (int i = 1; i < PC_AAC_GIVEUP_FRAMES; i++) CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 5000 + (uint32_t)i), 0);
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 9000), PC_AAC_GIVE_UP);
+    CHECK_EQ_INT(a.bps, 114000);
+    /* the encoder refused the new rate: the rate stays what the encoder uses, no more steps, the same give-up count */
+    pc_aac_adapt_init(&a, 144000, pc_aac_min_bps(44100));
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 0), 122000);
+    pc_aac_adapt_refused(&a, 144000);
+    CHECK_EQ_INT(a.bps, 144000);
+    for (int i = 1; i < PC_AAC_GIVEUP_FRAMES; i++) CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 10000 + 2000 * (uint32_t)i), 0);
+    CHECK_EQ_INT(pc_aac_adapt_oversize(&a, 48000), PC_AAC_GIVE_UP);
+    CHECK_EQ_INT(a.bps, 144000);
+    /* only a run of them counts: a gap longer than PC_AAC_GIVEUP_WIN_MS between two oversize frames starts over, so
+     * a few stray frames over a long stream never ban AAC */
+    pc_aac_adapt_init(&a, 114000, pc_aac_min_bps(44100));
+    uint32_t t = 0;
+    for (int i = 0; i < 3 * PC_AAC_GIVEUP_FRAMES; i++) {
+        t += PC_AAC_GIVEUP_WIN_MS + 1;
+        CHECK_EQ_INT(pc_aac_adapt_oversize(&a, t), 0);
+    }
 }
 
 int main(void)
 {
     RUN(test_aac_bitrate);
+    RUN(test_aac_adapt);
     RUN(test_pick_and_order);
     RUN(test_reconnect_backoff);
     RUN(test_ldac_levels);

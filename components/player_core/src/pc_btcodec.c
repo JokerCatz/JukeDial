@@ -32,17 +32,56 @@ pc_btc_enc_t pc_btc_encoder(pc_btc_t c)
 
 int pc_aac_bitrate(uint32_t rate, int pkt_max, uint32_t peer_bps)
 {
-    int64_t br = (int64_t)(pkt_max > 0 ? pkt_max : 0) * 80 / 100 * 8 * rate / 1024;
+    int64_t br = (int64_t)(pkt_max > 0 ? pkt_max : 0) * PC_AAC_FILL_PCT / 100 * 8 * rate / 1024;
     if (br > PC_AAC_MAX_BPS) br = PC_AAC_MAX_BPS;
     if (peer_bps && br > (int64_t)peer_bps) br = peer_bps;
     br -= br % 1000;
-    return br < PC_AAC_MIN_BPS ? PC_AAC_MIN_BPS : (int)br;
+    int lo = pc_aac_min_bps(rate);
+    return br < lo ? lo : (int)br;
 }
+
+int pc_aac_min_bps(uint32_t rate)
+{
+    static const uint32_t R[] = { 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000 };
+    static const int MONO[] = { 12000, 18000, 20000, 22000, 25000, 31000, 33000, 57000, 59000, 65000, 67000, 70000 };
+    for (unsigned i = 0; i < sizeof R / sizeof R[0]; i++)
+        if (R[i] == rate) return 2 * MONO[i];
+    return PC_AAC_MIN_BPS;
+}
+
+void pc_aac_adapt_init(pc_aac_adapt_t *a, int bps, int floor)
+{
+    *a = (pc_aac_adapt_t){ .bps = bps, .floor = floor };
+}
+
+void pc_aac_adapt_refused(pc_aac_adapt_t *a, int bps_in_use)
+{
+    a->bps = bps_in_use;
+    a->stuck = true;
+}
+
+int pc_aac_adapt_oversize(pc_aac_adapt_t *a, uint32_t now_ms)
+{
+    if (a->stuck || a->bps <= a->floor) {
+        if (a->over_at_end && now_ms - a->last_over_ms > PC_AAC_GIVEUP_WIN_MS) a->over_at_end = 0;   /* a stray frame */
+        a->last_over_ms = now_ms;
+        return ++a->over_at_end >= PC_AAC_GIVEUP_FRAMES ? PC_AAC_GIVE_UP : 0;
+    }
+    if (a->steps && now_ms - a->last_ms < PC_AAC_STEP_GAP_MS) return 0;
+    int b = a->bps * 85 / 100;
+    b -= b % 1000;
+    a->bps = b < a->floor ? a->floor : b;
+    a->steps++;
+    a->last_ms = now_ms;
+    return a->bps;
+}
+
+int pc_ldac_lib_mtu(int mtu) { return mtu + PC_A2DP_HDR; }
 
 bool pc_btc_fits_mtu(pc_btc_t c, int mtu)
 {
     switch (c) {
-    case PC_BTC_LDAC: return mtu >= PC_LDAC_MTU_MIN;
+    case PC_BTC_LDAC: return pc_ldac_lib_mtu(mtu) >= PC_LDAC_MTU_MIN;
     case PC_BTC_APTX_HD: return mtu >= 12 + pc_aptx_codeword_bytes(true);   /* RTP header + one codeword */
     case PC_BTC_APTX: return mtu >= pc_aptx_codeword_bytes(false);
     case PC_BTC_AAC:
@@ -74,7 +113,7 @@ int pc_ldac_frames_per_packet(int frame_bytes, int mtu)
 {
     if (frame_bytes <= 0) return 0;
     int n = LDAC_TX_BUDGET / frame_bytes;
-    while (n > 1 && n * frame_bytes > mtu - 13) n--;
+    while (n > 1 && n * frame_bytes > mtu) n--;
     return n;
 }
 

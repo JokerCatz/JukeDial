@@ -192,34 +192,6 @@ static void tick(lv_timer_t *t)
     refresh();
 }
 
-/* A live page's cells: a checkerboard of the cell's colour instead of a see-through fill, the words solid on top. Every other pixel is the picture
- * itself, untinted. One alpha mask with the cell's round corners, shared by all the cells (PSRAM), drawn in the cell's colour. */
-typedef struct { lv_image_dsc_t dsc; uint8_t a[UI_NG_CELL_W * UI_NG_CELL_H]; } ng_dots_t;
-EXT_RAM_BSS_ATTR static ng_dots_t s_dots;
-static const lv_image_dsc_t *dots(void)
-{
-    if (s_dots.dsc.data) return &s_dots.dsc;
-    for (int y = 0; y < UI_NG_CELL_H; y++)
-        for (int x = 0; x < UI_NG_CELL_W; x++) {
-            const int dx = x < UI_NG_RADIUS ? UI_NG_RADIUS - x : x >= UI_NG_CELL_W - UI_NG_RADIUS ? x - (UI_NG_CELL_W - 1 - UI_NG_RADIUS) : 0;
-            const int dy = y < UI_NG_RADIUS ? UI_NG_RADIUS - y : y >= UI_NG_CELL_H - UI_NG_RADIUS ? y - (UI_NG_CELL_H - 1 - UI_NG_RADIUS) : 0;
-            s_dots.a[y * UI_NG_CELL_W + x] = ((x ^ y) & 1) && dx * dx + dy * dy <= UI_NG_RADIUS * UI_NG_RADIUS ? 255 : 0;
-        }
-    s_dots.dsc = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = UI_NG_CELL_W, .h = UI_NG_CELL_H, .stride = UI_NG_CELL_W },
-                                   .data_size = sizeof s_dots.a, .data = s_dots.a };
-    return &s_dots.dsc;
-}
-static void dotted(lv_obj_t *cell, lv_color_t c)
-{
-    lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, 0);
-    lv_obj_t *im = lv_image_create(cell);
-    lv_obj_remove_flag(im, LV_OBJ_FLAG_CLICKABLE);
-    lv_image_set_src(im, dots());
-    lv_obj_set_style_image_recolor(im, c, 0);
-    lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
-    lv_obj_center(im);
-}
-
 static lv_obj_t *box(lv_obj_t *parent, int cx, int cy, int w, int h, lv_color_t c, lv_opa_t opa, int radius)
 {
     lv_obj_t *o = lv_obj_create(parent);
@@ -264,8 +236,7 @@ static void show(void)
         int cx, cy;
         zone_geom(z, &cx, &cy);
         const lv_color_t cc = z == Z_PLAY ? UI_SEL : UI_PANEL;
-        s->cell[z] = box(s->grid, cx, cy, UI_NG_CELL_W, UI_NG_CELL_H, cc, UI_NG_CELL_OPA, UI_NG_RADIUS);
-        if (s->def->live) dotted(s->cell[z], cc);
+        s->cell[z] = box(s->grid, cx, cy, UI_NG_CELL_W, UI_NG_CELL_H, cc, s->def->live ? UI_NG_LIVE_OPA : UI_NG_CELL_OPA, UI_NG_RADIUS);
         s->lab[z] = label_in(s->cell[z], UI_NG_CELL_W - 2 * UI_NG_PAD, LV_LABEL_LONG_MODE_WRAP);
         s->txt[z][0] = 0;
         s->en[z] = true;

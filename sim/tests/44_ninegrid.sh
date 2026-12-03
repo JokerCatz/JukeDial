@@ -114,6 +114,23 @@ nfp ng_viz_live_under_grid "now_fp=1" "$VG; uitop; viz stat; @2; viz stat; nineg
     fr() { after | grep '^APP viz draw' | sed -n "${1}p" | grep -o 'frames=[0-9]*' | cut -d= -f2; }
     shown=$(fr 2); free=$(fr 4)
     grep -q '^APP ninegrid shown=1' <<<"$out" && [ "$shown" -ge 12 ] && [ "$shown" -le 24 ] && [ "$free" -ge 40 ] || { EVID="2 s: $shown frames under the labels, $free without"; fail ng_viz_live_under_grid_slow; }; }
+# a live page's cells are an even half-and-half of the cell's colour and the picture (no checkerboard). The picture stands still while paused; inside a cell, left of its words,
+# twice the pixel with the labels minus the pixel without them is the cell's colour: the same at every pixel (RGB565 steps allowed)
+nfp ng_viz_cells_half "now_fp=1" "$VG; ninegrid tap 4; ninegrid tap 7; @8; shot $T/ngh_a.png; ninegrid tap 4; ninegrid; @1; shot $T/ngh_b.png" && {
+    got=$(python3 -I - "$T/ngh_a.png" "$T/ngh_b.png" <<'PY'
+import sys
+from PIL import Image
+a, b = (Image.open(f).convert('RGB') for f in sys.argv[1:3])
+bad = []
+for cx, cy in ((76, 76), (76, 230), (383, 230), (76, 383), (383, 383)):   # not play / pause (another colour), not the top right (the page's title line is under it)
+    pts = [(x, y) for x in range(cx - 64, cx - 52) for y in range(cy - 32, cy + 32)]
+    c = [[2 * b.getpixel(p)[k] - a.getpixel(p)[k] for p in pts] for k in range(3)]
+    spread = max(max(v) - min(v) for v in c)
+    if spread > 24 or a.getpixel(pts[0]) == b.getpixel(pts[0]): bad.append('%d,%d spread=%d' % (cx, cy, spread))
+print(' '.join(bad) or 'ok')
+PY
+)
+    [ "$got" = ok ] || { EVID="$got"; fail ng_viz_cells_half; }; }
 # the page's own title line makes way for the labels (it ran through 選單), also after a switch rebuilt the picture; it is back once they go, while its time lasts
 nfp ng_title_makes_way "now_fp=1" "$VG; @0.5; ninegrid tap 5; @0.5; uiboxes; uitop; ninegrid tap 7; @0.5; uiboxes" && {
     under=$(sed -n '1,/^APP uitop viz/p' <<<"$out" | grep -c '^APP uibox label .*|星圖'); free=$(after | grep -c '^APP uibox label .*|星圖')

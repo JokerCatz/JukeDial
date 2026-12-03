@@ -190,6 +190,7 @@
 #define UI_NG_PAD            6       /* the label's side padding inside a cell */
 #define UI_NG_BAND_H         44      /* the title / time band (the strip between two rows is 57 px high) */
 #define UI_NG_CELL_OPA       LV_OPA_80
+#define UI_NG_LIVE_OPA       LV_OPA_50    /* a live page's cells (the spectrum page): the picture shows through */
 #define UI_NG_BAND_OPA       LV_OPA_70
 #define UI_NG_BACK_OPA       LV_OPA_60    /* the dim layer behind the cells of a page that has its own text */
 /* the status icons of 封面＋資訊 (passive: playing / paused, shuffle, repeat), a row in the column right of the cover */
