@@ -41,16 +41,23 @@
 #define PC_FLAG_SOAK     PC_INT "/.soak"
 #define PC_FLAG_RISKY    PC_INT "/.app_risky"
 
-/* ---- user content (top level) ---- */
-#define PC_EXPORT_DIR    PC_SD "/export"
-#define PC_LISTS_DIR     PC_SD "/lists"
-#define PC_VOCAB_DIR     PC_SD "/vocab"
-#define PC_PHOTOS_DIR    PC_SD "/photos"
-#define PC_CHIP_DIR      PC_SD "/chiptune"
-#define PC_FORTUNE_DIR   PC_SD "/fortune"
-#define PC_KITS_DIR      PC_SD "/instrument/kits"
-#define PC_FM_DIR        PC_SD "/instrument/fm"
-#define PC_INST_DIR      PC_SD "/instrument"
+/* ---- user content (top level). The library scans the whole card except these content folders and _player (pc_library_skip_top, 2026-12-05) ---- */
+#define PC_EXPORT_NAME   "export"
+#define PC_EXPORT_DIR    PC_SD "/" PC_EXPORT_NAME
+#define PC_LISTS_NAME    "lists"
+#define PC_LISTS_DIR     PC_SD "/" PC_LISTS_NAME
+#define PC_VOCAB_NAME    "vocab"
+#define PC_VOCAB_DIR     PC_SD "/" PC_VOCAB_NAME
+#define PC_PHOTOS_NAME   "photos"
+#define PC_PHOTOS_DIR    PC_SD "/" PC_PHOTOS_NAME
+#define PC_CHIP_NAME     "chiptune"
+#define PC_CHIP_DIR      PC_SD "/" PC_CHIP_NAME
+#define PC_FORTUNE_NAME  "fortune"
+#define PC_FORTUNE_DIR   PC_SD "/" PC_FORTUNE_NAME
+#define PC_INST_NAME     "instrument"
+#define PC_KITS_DIR      PC_SD "/" PC_INST_NAME "/kits"
+#define PC_FM_DIR        PC_SD "/" PC_INST_NAME "/fm"
+#define PC_INST_DIR      PC_SD "/" PC_INST_NAME
 
 /* the card as the PC sees it while the USB drive is on (the same folders) */
 #define PC_USB           "/usbcard"

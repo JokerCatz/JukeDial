@@ -29,3 +29,4 @@ bool app_risky_enabled(void); /* /sdcard/.app_risky exists */
 int  cfg_setup_urls(char *buf, size_t n, const char *out[CFG_SETUP_URL_MAX]);   /* "setup_url" = addresses split by spaces / commas / semicolons (a list, primary first; none = the default); copies them into buf (>= 256) and points out[] into it; returns how many (>= 1) */
 int  cfg_rotation(void);        /* the card's "rotate" (0 upright, 1 turned 180; anything else 0; 0 without a card) */
 int  cfg_brightness(void);      /* the card's "brightness" (the backlight percent), default 60 */
+int  cfg_vol_step(void);        /* the card's "vol_step": the volume change per knob detent, 1..5 (pc_volume_step_size), default 1 */

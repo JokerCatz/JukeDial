@@ -45,7 +45,7 @@ def index_paths(index):
     """The track paths in a library.bin (the layout of pc_library_save: 32-byte header, 40-byte tracks, 32-byte folders, string pool, tail)."""
     d = open(index, "rb").read()
     magic, ver, n, nf, plen, newest, root_own, root_nchild = struct.unpack_from("<4sIIIIIII", d, 0)
-    if magic != b"JCLB" or ver != 7: raise SystemExit(f"{index}: not an index this tool knows")
+    if magic != b"JCLB" or ver != 8: raise SystemExit(f"{index}: not an index this tool knows")
     pool = d[32 + n * 40 + nf * 32: 32 + n * 40 + nf * 32 + plen]
     out = []
     for i in range(n):

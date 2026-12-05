@@ -148,7 +148,7 @@ static void result_notes(lv_obj_t *list)
     case PC_FMT_OUT_DONE:
         snprintf(b, sizeof b, "%s%s%s", T(S_THE_CARD_IS_FORMATTED) /* Card formatted ( */, pc_fmt_fs_name(sd_format_plan()->fs), T(S_STR) /* ) */);
         ui_list_note(list, b);
-        ui_list_note(list, T(S_MUSIC_GOES_INTO_THE_EXPORT_FOLDER) /* Put music in the export folder */);
+        ui_list_note(list, T(S_MUSIC_CAN_BE_IN_ANY_FOLDER) /* Music can be in any folder */);
         break;
     case PC_FMT_OUT_UNTOUCHED:
         ui_list_note(list, untouched_why(sd_format_err()));

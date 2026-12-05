@@ -13,7 +13,7 @@ nowrun gs_slow_drags_none "screen on; vol 0; @0.5; tools; simdrag 180 60 180 300
     [ "$(gs_flicks '[a-z]*')" = 0 ] && [ "$(tp)" = "tools " ] && [ "$(rg | cut -c1-8)" = "page=0/2" ] || { EVID="flicks $(gs_flicks '[a-z]*') $(tp) $(rg)"; fail gs_slow_drags_none; }; }
 nowrun gs_game_down_pauses "screen on; vol 0; games open tower; @0.5; simflick down; @0.3; uistack; simflick up; @0.3; uistack" && {
     [ "$(grep '^APP uistack' <<<"$out" | sed -n 1p | grep -c ' qs$')" = 1 ] && [ "$(grep '^APP uistack' <<<"$out" | sed -n 2p | grep -c ' qs$')" = 0 ] || { EVID="$(us)"; fail gs_game_down_pauses; }; }
-# the quick settings: brightness and volume `- +` (10 and 1; the volume stops at volume_max), the switches, airplane both ways; closes by a tap on the empty page and after 4 s
+# the quick settings: brightness and volume `- +` (10 and one detent = vol_step, 2 in the fixture; the volume stops at volume_max), the switches, airplane both ways; closes by a tap on the empty page and after 4 s
 NOWCFG=volume_max=5 nowrun gs_qs_controls "screen on; vol 0; @0.5; qs; qs tap bright-; qs tap bright-; qs tap bright+; qs tap vol+; qs tap vol+; qs tap vol+; qs tap vol+; qs tap vol+; qs tap vol+; qs tap vol+; qs tap wifi; qs tap wifi; qs tap air; qs tap air" && {
     d() { grep '^APP qs open=' <<<"$out" | sed -n "${1}p"; }
     [ "$(sed -n 's/.*bright=\([0-9]*\).*/\1/p' <<<"$(d 1)")" = 50 ] && [ "$(sed -n 's/.*bright=\([0-9]*\).*/\1/p' <<<"$(d 2)")" = 40 ] \

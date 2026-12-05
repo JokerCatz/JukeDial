@@ -212,7 +212,7 @@ void inst_ui_exit(void)
 static int inst_volume(void) { return s_cfg->volume; }
 static bool inst_knob(int d)
 {
-    inst_ui_set_volume(pc_volume_step(s_cfg->volume, d, 100));
+    inst_ui_set_volume(pc_volume_step(s_cfg->volume, d, 100, cfg_vol_step()));
     ui_volume_shown(inst_volume());
     return true;
 }

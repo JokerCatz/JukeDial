@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Fake music index for the library stress test (make lib-stress): writes a valid _player/index/library.bin (JCLB, version 7, the byte layout
+"""Fake music index for the library stress test (make lib-stress): writes a valid _player/index/library.bin (JCLB, version 8, the byte layout
 of pc_library_save) for N tracks in F folders, with no audio files behind it. Deterministic for a given --seed.
 
 usage: make_fake_library.py OUT_LIBRARY_BIN [--tracks N] [--folders F] [--big-folder N] [--long-names] [--deep] [--seed S]
@@ -9,7 +9,8 @@ usage: make_fake_library.py OUT_LIBRARY_BIN [--tracks N] [--folders F] [--big-fo
   --deep          a real sub-folder tree: Genre/Artist/Album[/Disc n] (the folders are the leaves)
   --root-songs N  N of the tracks lie directly in the music root
 The limits come from pc_library.c: path buffer 512 (/sdcard/export/<folder>/<file>), pc_id3_t title[128] artist[96] album[128], tracks <= 1e6,
-folders <= 65535, pool <= 64 MiB. Paths use the firmware's /sdcard/export prefix."""
+folders <= 65535, pool <= 64 MiB. Paths use the /sdcard/export prefix: the library is the whole card (pc_library_scan_card, index version 8) and export is
+flattened into its top level, so this tree is what a card with only export gives."""
 import argparse, os, random, struct, sys
 
 EXPORT = "/sdcard/export"
@@ -39,7 +40,7 @@ def short_name(rng):
 
 
 def make(tracks, folders, big, long_names, deep, seed, root_songs=0):
-    """the index of a tree (JCLB version 7, the layout of pc_library_save): tracks and folders depth first, a folder's own songs first, then its sub-folders in name order.
+    """the index of a tree (JCLB version 8, the layout of pc_library_save): tracks and folders depth first, a folder's own songs first, then its sub-folders in name order.
     Flat: F folders under the root. deep: F leaf folders under Genre/Artist/Album[/Disc n] (real sub-folders, a few songs at the intermediate levels too).
     root_songs of the tracks lie directly in the music root."""
     rng = random.Random(seed)
@@ -115,7 +116,7 @@ def make(tracks, folders, big, long_names, deep, seed, root_songs=0):
     root_nchild = walk((), -1)
     root_own = own.get((), 0)
     assert len(pool) < 64 << 20 and len(fol) < 65535
-    hdr = b"JCLB" + struct.pack("<IIIIIII", 7, len(trk), len(fol), len(pool), stats["newest"], root_own, root_nchild)
+    hdr = b"JCLB" + struct.pack("<IIIIIII", 8, len(trk), len(fol), len(pool), stats["newest"], root_own, root_nchild)
     return hdr + b"".join(trk) + b"".join(fol) + bytes(pool) + b"BLCJ", dict(tracks=len(trk), folders=len(fol), pool=len(pool), biggest=stats["biggest"])
 
 

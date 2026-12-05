@@ -437,8 +437,221 @@ static void test_aiff_id3_nesting(void)
     pc_id3_free(&t);
 }
 
+/* RIFF / WAVE: LIST INFO and an id3 chunk (ID3 wins field by field), word-aligned chunks, bad sizes */
+static void le_put(uint8_t *d, uint32_t v) { d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)(v >> 16); d[3] = (uint8_t)(v >> 24); }
+static size_t rchunk(uint8_t *d, const char *id, const void *body, uint32_t n)
+{
+    memcpy(d, id, 4);
+    le_put(d + 4, n);
+    memcpy(d + 8, body, n);
+    size_t t = 8 + n;
+    if (n & 1) d[t++] = 0;
+    return t;
+}
+static size_t wav_head(uint8_t *f)
+{
+    memcpy(f, "RIFF", 4);
+    memcpy(f + 8, "WAVE", 4);
+    uint8_t fmt[16] = { 1, 0, 2, 0, 0x44, 0xAC, 0, 0, 0x10, 0xB1, 2, 0, 4, 0, 16, 0 };
+    return 12 + rchunk(f + 12, "fmt ", fmt, 16);
+}
+static size_t wav_info(uint8_t *f, bool odd)
+{
+    uint8_t l[512];
+    size_t n = 4;
+    memcpy(l, "INFO", 4);
+    n += rchunk(l + n, "INAM", odd ? "Odd" : "Info Title", odd ? 4 : 11);   /* "Odd\0": 4 bytes; with odd, a 3-byte IART follows padding */
+    n += rchunk(l + n, "IART", odd ? "Abc" : "Info Artist", odd ? 3 : 12);
+    n += rchunk(l + n, "IPRD", "Info Album", 11);
+    n += rchunk(l + n, "ICRD", "1999-03-04", 11);
+    n += rchunk(l + n, "IPRT", "7", 2);
+    n += rchunk(l + n, "ICMT", "\xE9t\xE9", 3);                           /* Latin-1, not a field we keep; INAM below proves the conversion */
+    return rchunk(f, "LIST", l, (uint32_t)n);
+}
+static pc_id3_t wav_parse(uint8_t *f, size_t n)
+{
+    le_put(f + 4, (uint32_t)n - 8);
+    pc_reader_t r;
+    pc_reader_mem(&r, f, (uint32_t)n);
+    pc_id3_t t;
+    CHECK_EQ_INT(pc_id3_parse(&r, &t), 0);
+    return t;
+}
+static void test_wav_info(void)
+{
+    static uint8_t f[8192];
+    size_t n = wav_head(f);
+    n += rchunk(f + n, "data", "\0\0\0\0", 4);
+    n += wav_info(f + n, false);
+    pc_id3_t t = wav_parse(f, n);
+    CHECK_STR(t.title, "Info Title");
+    CHECK_STR(t.artist, "Info Artist");
+    CHECK_STR(t.album, "Info Album");
+    CHECK_EQ_INT(t.date, 19990304);
+    CHECK_EQ_INT(t.track, 7);
+    CHECK_EQ_INT(t.apic_len, 0);
+    pc_id3_free(&t);
+    n = wav_head(f);                                    /* odd sizes: padding bytes are skipped; Latin-1 text becomes UTF-8 */
+    n += wav_info(f + n, true);
+    pc_id3_t u = wav_parse(f, n);
+    CHECK_STR(u.title, "Odd");
+    CHECK_STR(u.artist, "Abc");
+    CHECK_STR(u.album, "Info Album");
+    pc_id3_free(&u);
+    n = wav_head(f);
+    uint8_t l[64];
+    memcpy(l, "INFO", 4);
+    size_t m = 4 + rchunk(l + 4, "INAM", "Caf\xE9", 4);
+    n += rchunk(f + n, "LIST", l, (uint32_t)m);
+    pc_id3_t v = wav_parse(f, n);
+    CHECK_STR(v.title, "Caf\xC3\xA9");
+    pc_id3_free(&v);
+}
+static void test_wav_id3(void)
+{
+    static uint8_t f[70000];
+    id3b_begin(&T, 3);
+    id3b_text0(&T, "TIT2", "Id3 Title");
+    size_t img = id3b_apic(&T, 600);
+    id3b_end(&T, 4, 0);
+    size_t n = wav_head(f);
+    n += rchunk(f + n, "data", "\1\2\3", 3);            /* odd data chunk: one pad byte */
+    size_t at = n + 8;
+    n += rchunk(f + n, "id3 ", T.b, (uint32_t)T.n);
+    pc_id3_t t = wav_parse(f, n);
+    CHECK_STR(t.title, "Id3 Title");
+    CHECK_EQ_INT(t.apic_off, at + img);                 /* a file offset */
+    CHECK_EQ_INT(t.apic_len, 600);
+    CHECK_EQ_INT(f[t.apic_off], 0xFF);
+    CHECK_EQ_INT(f[t.apic_off + 1], 0xD8);
+    CHECK_EQ_INT(t.audio_off, 0);
+    pc_id3_free(&t);
+    pc_reader_t r;
+    pc_reader_mem(&r, f, (uint32_t)n);
+    uint32_t o, l;
+    CHECK(pc_id3_chunk(&r, &o, &l));
+    CHECK_EQ_INT(o, at);
+    CHECK_EQ_INT(l, T.n);
+    n = wav_head(f);                                    /* both: the ID3 title and cover win, INFO fills the rest */
+    n += wav_info(f + n, false);
+    at = n + 8;
+    n += rchunk(f + n, "ID3 ", T.b, (uint32_t)T.n);
+    pc_id3_t u = wav_parse(f, n);
+    CHECK_STR(u.title, "Id3 Title");
+    CHECK_STR(u.artist, "Info Artist");
+    CHECK_STR(u.album, "Info Album");
+    CHECK_EQ_INT(u.track, 7);
+    CHECK_EQ_INT(u.apic_off, at + img);
+    pc_id3_free(&u);
+}
+static void test_wav_bad(void)
+{
+    static uint8_t f[8192];
+    size_t n = wav_head(f);                             /* no tags */
+    n += rchunk(f + n, "data", "\0\0\0\0", 4);
+    pc_id3_t t = wav_parse(f, n);
+    CHECK_STR(t.title, "");
+    CHECK_EQ_INT(t.apic_len, 0);
+    pc_id3_free(&t);
+    pc_reader_t r;
+    pc_reader_mem(&r, f, (uint32_t)n);
+    uint32_t o, l;
+    CHECK(!pc_id3_chunk(&r, &o, &l));
+    size_t base = wav_head(f);                          /* data chunk claims 4 GB: the walk stops, INFO after it is not reached, no crash */
+    n = base + rchunk(f + base, "data", "\0\0\0\0", 4);
+    le_put(f + base + 4, 0xFFFFFFF0u);
+    n += wav_info(f + n, false);
+    t = wav_parse(f, n);
+    CHECK_STR(t.title, "");
+    pc_id3_free(&t);
+    n = wav_head(f);                                    /* LIST INFO with an item size past the list */
+    uint8_t li[64];
+    memcpy(li, "INFO", 4);
+    memcpy(li + 4, "INAM", 4);
+    le_put(li + 8, 5000);
+    memcpy(li + 12, "Trunc", 5);
+    n += rchunk(f + n, "LIST", li, 17);
+    t = wav_parse(f, n);
+    CHECK_STR(t.title, "Trunc");                         /* what is there is read */
+    pc_id3_free(&t);
+    id3b_begin(&T, 3);                                  /* an id3 chunk cut short by the end of the file */
+    id3b_text0(&T, "TIT2", "Cut");
+    id3b_apic(&T, 900);
+    id3b_end(&T, 0, 0);
+    n = wav_head(f);
+    n += rchunk(f + n, "id3 ", T.b, (uint32_t)T.n);
+    n -= 400;
+    t = wav_parse(f, n);
+    CHECK_STR(t.title, "Cut");
+    CHECK(t.apic_len == 0 || t.apic_off + t.apic_len <= n);
+    pc_id3_free(&t);
+    for (uint32_t seed = 1; seed < 300; seed++) {        /* garbage after the header */
+        n = wav_head(f);
+        uint32_t x = seed * 2654435761u;
+        for (int i = 0; i < 200; i++) { x = x * 1103515245u + 12345u; f[n + (size_t)i] = (uint8_t)(x >> 16); }
+        if (seed & 1) memcpy(f + n, "id3 ", 4);
+        if (seed & 2) memcpy(f + n, "LIST\x20\0\0\0INFO", 12);
+        t = wav_parse(f, n + 200);
+        pc_id3_free(&t);
+    }
+    memcpy(f, "RIFF", 4);                               /* a 12-byte file */
+    pc_reader_mem(&r, f, 12);
+    CHECK_EQ_INT(pc_id3_parse(&r, &t), 0);
+    pc_id3_free(&t);
+}
+
+/* review round 2: a clipped UTF-8 INFO value stays UTF-8; Vorbis comment lengths near 2^32 do not wrap */
+static void test_wav_info_clipped_utf8(void)
+{
+    static uint8_t f[4096];
+    char name[256] = "";
+    for (int i = 0; i < 45; i++) strcat(name, "\xE6\xAD\x8C");   /* 135 bytes: cut by the 128-byte buffer inside the 43rd character */
+    size_t n = wav_head(f);
+    uint8_t l[512];
+    memcpy(l, "INFO", 4);
+    size_t m = 4 + rchunk(l + 4, "INAM", name, 136);
+    n += rchunk(f + n, "LIST", l, (uint32_t)m);
+    pc_id3_t t = wav_parse(f, n);
+    CHECK_EQ_INT(strlen(t.title), 42 * 3);              /* 42 whole characters, no Latin-1 mojibake */
+    CHECK(!memcmp(t.title, name, 42 * 3));
+    pc_id3_free(&t);
+}
+static void test_vorbis_wrap(void)
+{
+    static const uint32_t vendor[] = { 0xFFFFFFF8u, 0xFFFFFFF9u, 0xFFFFFFFAu, 0xFFFFFFFBu, 0xFFFFFFFFu };
+    for (unsigned k = 0; k < 6; k++) {
+        uint8_t c[64];
+        memset(c, 0, 4);
+        if (k < 5) memcpy(c, &vendor[k], 4);            /* host is little-endian, as the field */
+        uint32_t one = 1, big = k == 5 ? 0xFFFFFFFFu : 7;   /* 6: a comment length that would wrap */
+        memcpy(c + 4, &one, 4);
+        memcpy(c + 8, &big, 4);
+        memcpy(c + 12, "TITLE=x", 7);
+        const size_t p = 19;
+        uint8_t f[128];
+        size_t n = 42;
+        memcpy(f, "fLaC", 4);
+        memset(f + 4, 0, 38);
+        f[7] = 34;
+        f[n++] = 0x84; f[n++] = 0; f[n++] = 0; f[n++] = (uint8_t)p;
+        memcpy(f + n, c, p);
+        n += p;
+        pc_reader_t r;
+        pc_reader_mem(&r, f, (uint32_t)n);
+        pc_id3_t t;
+        CHECK_EQ_INT(pc_id3_parse(&r, &t), 0);
+        CHECK_STR(t.title, "");
+        pc_id3_free(&t);
+    }
+}
+
 int main(void)
 {
+    RUN(test_wav_info_clipped_utf8);
+    RUN(test_vorbis_wrap);
+    RUN(test_wav_info);
+    RUN(test_wav_id3);
+    RUN(test_wav_bad);
     RUN(test_aiff_id3_nesting);
     RUN(test_ape_tag);
     RUN(test_aiff_tags);

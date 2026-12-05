@@ -14,7 +14,9 @@
 
 #define MAGIC "JCLB"
 #define TAIL "BLCJ"
-#define VERSION 7u   /* 2: FLAC, 3: Ogg Vorbis / Opus, 4: M4A / WAV, 5: MOD / XM / S3M / IT, 6: ReplayGain, 7: folder tree (an older index -> rescan) */
+#define VERSION 8u   /* 2: FLAC, 3: Ogg Vorbis / Opus, 4: M4A / WAV, 5: MOD / XM / S3M / IT, 6: ReplayGain, 7: folder tree,
+                     * 8: the whole card is the library (export / music / 音乐 / 音樂 flattened; a v7 index knows only export -> rescan);
+                     *    the same rescan also gives WAV files the LIST/INFO and id3-chunk tags of branch wavlyr */
 
 static bool ends_with(const char *n, const char *ext)
 {
@@ -39,7 +41,7 @@ void pc_bigmem_free(void *p) { if (s_big_free) s_big_free(p); else free(p); }
 /* the names of one directory: ONE growing text block and an offset table, not one allocation per name (5,000 files in a folder must not
  * put 5,000 small blocks into internal RAM). Both start at or above the 1 KiB where the target's allocator leaves internal RAM. */
 typedef struct { char *blob; uint32_t *off; int n, cap; size_t len, bcap; } names_t;
-typedef struct { names_t dirs, files; uint32_t big; } listing_t;   /* big: files left out for their size */
+typedef struct { names_t dirs, files; uint32_t big, longp; } listing_t;   /* big: files left out for their size; longp: entries whose path is too long */
 
 static int names_add(names_t *s, const char *name)
 {
@@ -83,9 +85,11 @@ static void names_sort(names_t *s)
 }
 
 /* the entries of dir, one readdir pass: sub-directories into ls->dirs, audio regular files into ls->files (both sorted). A file bigger than PC_FILE_MAX is not listed and
- * counts in ls->big. The size is read as unsigned 64-bit from the stat that is done anyway: on the target off_t is 32-bit
- * signed, so 2 GiB up to 4 GiB arrive negative and the sign extension makes them huge, and the patched FatFs VFS (tools/fatfs_exfat)
- * saturates anything bigger to -1; on the host off_t is 64-bit and the value is exact. */
+ * counts in ls->big; an entry whose path does not fit the 512-byte buffers counts in ls->longp. d_type decides first (the ESP-IDF FAT VFS fills DT_DIR / DT_REG):
+ * only audio files are stat'ed (for the size), so a big folder of photos costs no f_stat per file (2026-12-05: the whole card is scanned now);
+ * DT_UNKNOWN (and a host symlink) falls back to stat. The size is read as unsigned 64-bit: on the target off_t is 32-bit signed, so 2 GiB up to 4 GiB
+ * arrive negative and the sign extension makes them huge, and the patched FatFs VFS (tools/fatfs_exfat) saturates anything bigger to -1; on the host
+ * off_t is 64-bit and the value is exact. */
 static int list(const char *dir, listing_t *ls)
 {
     DIR *d = opendir(dir);
@@ -93,16 +97,26 @@ static int list(const char *dir, listing_t *ls)
     struct dirent *e;
     int rc = 0;
     char p[512];
+    const size_t dl = strlen(dir);
     while (!rc && (e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
-        if (!strcmp(e->d_name, PC_INT_NAME)) continue;   /* the device's own folder is never music */
-        if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
+        const char *n = e->d_name;
+        if (n[0] == '.') continue;
+        if (!strcasecmp(n, PC_INT_NAME)) continue;       /* the device's own folder is never music (FAT names: any case) */
+        const bool audio = pc_library_is_audio(n);
+        bool isdir = e->d_type == DT_DIR;
+        if (!isdir && e->d_type != DT_UNKNOWN && e->d_type != DT_LNK && !(e->d_type == DT_REG && audio)) continue;   /* a non-audio file: not even stat'ed */
+        if (dl + 1 + strlen(n) >= (isdir ? sizeof p - 2 : sizeof p)) { if (isdir || audio) ls->longp++; continue; }
+        snprintf(p, sizeof p, "%s/%s", dir, n);
         struct stat st;
-        if (stat(p, &st)) continue;
-        if (S_ISDIR(st.st_mode)) rc = names_add(&ls->dirs, e->d_name);
-        else if (S_ISREG(st.st_mode) && pc_library_is_audio(e->d_name)) {
+        if (!isdir || e->d_type != DT_DIR) {
+            if (stat(p, &st)) continue;
+            isdir = S_ISDIR(st.st_mode);
+            if (isdir && dl + 1 + strlen(n) >= sizeof p - 2) { ls->longp++; continue; }
+        }
+        if (isdir) rc = names_add(&ls->dirs, n);
+        else if (S_ISREG(st.st_mode) && audio) {
             if ((uint64_t)st.st_size > PC_FILE_MAX) ls->big++;
-            else rc = names_add(&ls->files, e->d_name);
+            else rc = names_add(&ls->files, n);
         }
     }
     closedir(d);
@@ -138,7 +152,7 @@ void pc_library_free(pc_library_t *lib)
 typedef struct {
     pc_library_t *lib;
     uint32_t pool_cap;
-    int tcap, fcap, done;
+    int tcap, fcap, done, dirs;            /* dirs: directories read, the callback also runs every 8 of them (a card of folders without songs yields too) */
     pc_scan_cb cb;
     void *u;
     char path[512];                        /* the directory being read; a file's path is made in place (then cut back) */
@@ -193,43 +207,43 @@ static int add_song(scan_t *s, const char *file, unsigned folder, const char *fn
 
 static void listing_free(listing_t *ls) { names_free(&ls->dirs); names_free(&ls->files); }
 
-/* The directory in s->path[0..dirlen), depth 0 = the music root. Its folder entry is made BEFORE its songs (pre-order) and taken back when nothing playable
- * lives under it (*kept false). An unreadable sub-folder is left out; the root's failure is the scan's. */
+/* The directory in s->path[0..dirlen) at depth >= 1 (a sub-folder of a music root). Its folder entry is made BEFORE its songs (pre-order) and taken back
+ * when nothing playable lives under it (*kept false). An unreadable sub-folder is left out (only running out of memory fails the scan). */
 static int scan_dir(scan_t *s, size_t dirlen, int depth, int parent, const char *name, bool *kept)
 {
     pc_library_t *lib = s->lib;
-    int rc, fidx = -1;
+    int rc, fidx;
     const uint32_t pool0 = lib->pool_len;
     *kept = true;
     listing_t ls;
     memset(&ls, 0, sizeof ls);
+    if (s->cb && ++s->dirs % 8 == 0) s->cb(s->done, s->u);
     rc = list(s->path, &ls);
     lib->skipped_big += ls.big;
-    if (rc) { listing_free(&ls); if (depth) { *kept = false; return rc == -ENOMEM ? rc : 0; } return rc; }
+    lib->skipped_long += ls.longp;
+    if (rc) { listing_free(&ls); *kept = false; return rc == -ENOMEM ? rc : 0; }
     const int first = lib->n;
-    if (depth) {
-        if (lib->nfolders >= (int)PC_NO_FOLDER) { listing_free(&ls); *kept = false; return 0; }
-        if (lib->nfolders == s->fcap) {
-            int c = s->fcap ? s->fcap * 2 : 64;
-            pc_folder_t *f = realloc(lib->folders, (size_t)c * sizeof *f);
-            if (!f) { listing_free(&ls); return -ENOMEM; }
-            lib->folders = f;
-            s->fcap = c;
-        }
-        fidx = lib->nfolders++;
-        pc_folder_t *f = &lib->folders[fidx];
-        memset(f, 0, sizeof *f);
-        f->parent = parent;
-        f->first = first;
-        if ((rc = pool_add(lib, &s->pool_cap, name, &f->name)) || (rc = pool_add(lib, &s->pool_cap, s->path, &f->path))) { listing_free(&ls); return rc; }
+    if (lib->nfolders >= (int)PC_NO_FOLDER) { listing_free(&ls); *kept = false; return 0; }
+    if (lib->nfolders == s->fcap) {
+        int c = s->fcap ? s->fcap * 2 : 64;
+        pc_folder_t *f = realloc(lib->folders, (size_t)c * sizeof *f);
+        if (!f) { listing_free(&ls); return -ENOMEM; }
+        lib->folders = f;
+        s->fcap = c;
     }
+    fidx = lib->nfolders++;
+    pc_folder_t *f = &lib->folders[fidx];
+    memset(f, 0, sizeof *f);
+    f->parent = parent;
+    f->first = first;
+    if ((rc = pool_add(lib, &s->pool_cap, name, &f->name)) || (rc = pool_add(lib, &s->pool_cap, s->path, &f->path))) { listing_free(&ls); return rc; }
     for (int i = 0; !rc && i < ls.files.n; i++) {                     /* own songs first */
         const char *fn = names_at(&ls.files, i);
         const size_t l = strlen(fn);
-        if (dirlen + 1 + l >= sizeof s->path) continue;               /* a path the buffer cannot hold */
+        if (dirlen + 1 + l >= sizeof s->path) { lib->skipped_long++; continue; }   /* a path the buffer cannot hold (list() drops these already) */
         s->path[dirlen] = '/';
         memcpy(s->path + dirlen + 1, fn, l + 1);
-        rc = add_song(s, fn, depth ? (unsigned)fidx : PC_NO_FOLDER, depth ? name : "");
+        rc = add_song(s, fn, (unsigned)fidx, name);
         s->path[dirlen] = 0;
     }
     names_free(&ls.files);                                            /* before the children: the file list is not needed below */
@@ -239,7 +253,7 @@ static int scan_dir(scan_t *s, size_t dirlen, int depth, int parent, const char 
         for (int i = 0; !rc && i < ls.dirs.n; i++) {
             const char *dn = names_at(&ls.dirs, i);
             const size_t l = strlen(dn);
-            if (dirlen + 1 + l >= sizeof s->path - 2) continue;
+            if (dirlen + 1 + l >= sizeof s->path - 2) { lib->skipped_long++; continue; }
             s->path[dirlen] = '/';
             memcpy(s->path + dirlen + 1, dn, l + 1);
             bool k;
@@ -250,36 +264,182 @@ static int scan_dir(scan_t *s, size_t dirlen, int depth, int parent, const char 
     }
     names_free(&ls.dirs);
     if (rc) return rc;
-    if (depth) {
-        pc_folder_t *f = &lib->folders[fidx];
-        f->count = own;
-        f->sub_count = lib->n - first;
-        f->nsub = lib->nfolders - fidx;
-        f->nchild = nchild;
-        if (!f->sub_count) { lib->nfolders = fidx; lib->pool_len = pool0; *kept = false; }   /* nothing playable below: not a folder (as before) */
-    } else {
-        lib->root_own = own;
-        lib->root_nchild = nchild;
-    }
+    f = &lib->folders[fidx];
+    f->count = own;
+    f->sub_count = lib->n - first;
+    f->nsub = lib->nfolders - fidx;
+    f->nchild = nchild;
+    if (!f->sub_count) { lib->nfolders = fidx; lib->pool_len = pool0; *kept = false; }   /* nothing playable below: not a folder (as before) */
     return 0;
 }
 
-int pc_library_scan(const char *root, pc_library_t *lib, pc_scan_cb cb, void *u)
+/* ---- the card as the library (2026-12-05): every folder at any depth; export / music / 音乐 / 音樂 flattened into the top; content folders skipped ---- */
+bool pc_library_is_root_name(const char *name)
+{
+    return !strcasecmp(name, PC_EXPORT_NAME) || !strcasecmp(name, "music") || !strcmp(name, "音乐") || !strcmp(name, "音樂");   /* Simplified, Traditional */
+}
+
+bool pc_library_skip_top(const char *name)
+{
+    static const char *const own[] = { PC_INT_NAME, PC_PHOTOS_NAME, PC_LISTS_NAME, PC_VOCAB_NAME, PC_CHIP_NAME, PC_FORTUNE_NAME, PC_INST_NAME };   /* the device's and the other content */
+    static const char *const sys[] = { "System Volume Information", "LOST.DIR", "$RECYCLE.BIN", "RECYCLER", "Android" };                       /* what Windows / Android leave */
+    for (unsigned i = 0; i < sizeof own / sizeof *own; i++) if (!strcasecmp(name, own[i])) return true;   /* FAT names: any case */
+    for (unsigned i = 0; i < sizeof sys / sizeof *sys; i++) if (!strcasecmp(name, sys[i])) return true;
+    return !strncasecmp(name, "FOUND.", 6) && strlen(name) == 9 && name[6] >= '0' && name[6] <= '9' && name[7] >= '0' && name[7] <= '9' && name[8] >= '0' && name[8] <= '9';   /* chkdsk */
+}
+
+static int root_cmp(const char *a, const char *b)                    /* export (any case) first, then strcmp (on the base names) */
+{
+    const bool ea = !strcasecmp(a, PC_EXPORT_NAME), eb = !strcasecmp(b, PC_EXPORT_NAME);
+    return ea != eb ? (ea ? -1 : 1) : strcmp(a, b);
+}
+
+bool pc_library_card_has_music(const char *card)
+{
+    DIR *d = opendir(card);
+    if (!d) return false;
+    struct dirent *e;
+    bool any = false;
+    while (!any && (e = readdir(d))) {
+        if (e->d_name[0] == '.' || pc_library_skip_top(e->d_name)) continue;
+        char p[PC_LIB_ROOT_LEN];
+        struct stat st;
+        if (snprintf(p, sizeof p, "%s/%s", card, e->d_name) >= (int)sizeof p || stat(p, &st)) continue;
+        any = S_ISDIR(st.st_mode) || (S_ISREG(st.st_mode) && pc_library_is_audio(e->d_name));
+    }
+    closedir(d);
+    return any;
+}
+
+int pc_library_find_roots(const char *card, char roots[][PC_LIB_ROOT_LEN], int max)
+{
+    size_t cl = strlen(card);
+    while (cl > 1 && card[cl - 1] == '/') cl--;                       /* "card/" is "card" */
+    int n = 0;
+    DIR *d = opendir(card);
+    if (!d) return 0;
+    struct dirent *e;
+    while (max > 0 && (e = readdir(d))) {
+        if (!pc_library_is_root_name(e->d_name)) continue;
+        char p[PC_LIB_ROOT_LEN];
+        struct stat st;
+        if (snprintf(p, sizeof p, "%.*s/%s", (int)cl, card, e->d_name) >= (int)sizeof p || stat(p, &st) || !S_ISDIR(st.st_mode)) continue;
+        int i = n;                                                    /* insert in order (a handful of names); past max the last one drops out */
+        while (i > 0 && root_cmp(roots[i - 1] + cl + 1, e->d_name) > 0) i--;
+        if (i >= max) continue;
+        for (int j = n < max ? n : max - 1; j > i; j--) memcpy(roots[j], roots[j - 1], PC_LIB_ROOT_LEN);
+        memcpy(roots[i], p, sizeof p);
+        if (n < max) n++;
+    }
+    closedir(d);
+    return n;
+}
+
+/* a top folder of the merged root: which source it is in and its name (an offset into that source's dir names) */
+typedef struct { int src; uint32_t off; } topdir_t;
+static int top_cmp(const listing_t *ls, topdir_t a, topdir_t b)
+{
+    const int c = strcmp(ls[a.src].dirs.blob + a.off, ls[b.src].dirs.blob + b.off);
+    return c ? c : a.src - b.src;                                     /* the same name in two sources: source order */
+}
+static void top_sift(const listing_t *ls, topdir_t *v, int root, int n)
+{
+    for (int c; (c = 2 * root + 1) < n; root = c) {
+        if (c + 1 < n && top_cmp(ls, v[c], v[c + 1]) < 0) c++;
+        if (top_cmp(ls, v[root], v[c]) >= 0) return;
+        topdir_t t = v[root]; v[root] = v[c]; v[c] = t;
+    }
+}
+
+#define SRC_MAX (1 + PC_LIB_ROOTS)
+/* several source folders merged into one music root: their own songs are the root's (source by source), their sub-folders its children (by name).
+ * card: src[0] is the card, whose sub-folders named like a root (flattened as src[1..]) or skipped by pc_library_skip_top are left out.
+ * src[0] that cannot be read fails the scan; a later source that cannot be read is left out (only running out of memory is fatal). */
+static int scan_merged(const char *const *src, int nsrc, bool card, pc_library_t *lib, pc_scan_cb cb, void *u)
 {
     memset(lib, 0, sizeof *lib);
+    if (nsrc <= 0) return -ENOENT;
+    if (nsrc > SRC_MAX) nsrc = SRC_MAX;
     scan_t s;
     memset(&s, 0, sizeof s);
     s.lib = lib;
     s.cb = cb;
     s.u = u;
-    size_t rl = strlen(root);
-    while (rl > 1 && root[rl - 1] == '/') rl--;
-    if (rl >= sizeof s.path - 2) return -ENAMETOOLONG;
-    memcpy(s.path, root, rl);
-    bool kept;
-    int rc = scan_dir(&s, rl, 0, -1, "", &kept);
+    listing_t ls[SRC_MAX];
+    size_t rl[SRC_MAX];
+    memset(ls, 0, sizeof ls);
+    topdir_t *top = NULL;
+    int rc = 0, ntop = 0;
+    for (int r = 0; !rc && r < nsrc; r++) {                           /* every source listed up front; only the first (the card) failing fails the scan */
+        rl[r] = strlen(src[r]);
+        while (rl[r] > 1 && src[r][rl[r] - 1] == '/') rl[r]--;
+        if (rl[r] >= sizeof s.path - 2) { rc = -ENAMETOOLONG; break; }
+        memcpy(s.path, src[r], rl[r]);
+        s.path[rl[r]] = 0;
+        rc = list(s.path, &ls[r]);
+        if (rc && r && rc != -ENOMEM) { listing_free(&ls[r]); memset(&ls[r], 0, sizeof ls[r]); rc = 0; continue; }   /* an unreadable flattened folder: left out */
+        lib->skipped_big += ls[r].big;
+        lib->skipped_long += ls[r].longp;
+        ntop += ls[r].dirs.n;
+    }
+    for (int r = 0; !rc && r < nsrc; r++) {                           /* the root's own songs: source by source, each in name order */
+        memcpy(s.path, src[r], rl[r]);
+        s.path[rl[r]] = 0;
+        for (int i = 0; !rc && i < ls[r].files.n; i++) {
+            const char *fn = names_at(&ls[r].files, i);
+            const size_t l = strlen(fn);
+            if (rl[r] + 1 + l >= sizeof s.path) { lib->skipped_long++; continue; }
+            s.path[rl[r]] = '/';
+            memcpy(s.path + rl[r] + 1, fn, l + 1);
+            rc = add_song(&s, fn, PC_NO_FOLDER, "");
+            s.path[rl[r]] = 0;
+        }
+        names_free(&ls[r].files);
+    }
+    if (!rc) lib->root_own = lib->n;
+    if (!rc && ntop && !(top = pc_bigmem_realloc(NULL, (size_t)ntop * sizeof *top))) rc = -ENOMEM;
+    if (!rc && ntop) {                                                /* the top folders of all sources, merged in name order */
+        int k = 0;
+        for (int r = 0; r < nsrc; r++)
+            for (int i = 0; i < ls[r].dirs.n; i++) {
+                const char *dn = names_at(&ls[r].dirs, i);
+                if (card && !r && (pc_library_is_root_name(dn) || pc_library_skip_top(dn))) continue;
+                top[k++] = (topdir_t){ r, ls[r].dirs.off[i] };
+            }
+        ntop = k;
+        for (int i = ntop / 2 - 1; i >= 0; i--) top_sift(ls, top, i, ntop);
+        for (int e = ntop - 1; e > 0; e--) { topdir_t t = top[0]; top[0] = top[e]; top[e] = t; top_sift(ls, top, 0, e); }
+    }
+    for (int i = 0; !rc && i < ntop; i++) {
+        const int r = top[i].src;
+        const char *dn = ls[r].dirs.blob + top[i].off;
+        const size_t l = strlen(dn);
+        if (rl[r] + 1 + l >= sizeof s.path - 2) { lib->skipped_long++; continue; }
+        memcpy(s.path, src[r], rl[r]);
+        s.path[rl[r]] = '/';
+        memcpy(s.path + rl[r] + 1, dn, l + 1);
+        bool k;
+        rc = scan_dir(&s, rl[r] + 1 + l, 1, -1, dn, &k);
+        if (k) lib->root_nchild++;
+    }
+    pc_bigmem_free(top);
+    for (int r = 0; r < nsrc; r++) listing_free(&ls[r]);
     if (rc) pc_library_free(lib);
     else if (cb) cb(s.done, u);
+    return rc;
+}
+
+int pc_library_scan(const char *root, pc_library_t *lib, pc_scan_cb cb, void *u) { return scan_merged(&root, 1, false, lib, cb, u); }
+
+int pc_library_scan_card(const char *card, pc_library_t *lib, pc_scan_cb cb, void *u)
+{
+    char (*roots)[PC_LIB_ROOT_LEN] = pc_bigmem_realloc(NULL, PC_LIB_ROOTS * PC_LIB_ROOT_LEN);   /* not on the scan task's stack, not in internal RAM */
+    if (!roots) { memset(lib, 0, sizeof *lib); return -ENOMEM; }
+    const char *src[SRC_MAX] = { card };
+    const int n = pc_library_find_roots(card, roots, PC_LIB_ROOTS);
+    for (int i = 0; i < n && i < PC_LIB_ROOTS; i++) src[1 + i] = roots[i];
+    const int rc = scan_merged(src, 1 + n, true, lib, cb, u);
+    pc_bigmem_free(roots);
     return rc;
 }
 

@@ -9,7 +9,12 @@
 extern "C" {
 #endif
 
-/* MP3 library: a tree under <export_root> (sub-folders to depth PC_LIB_DEPTH, songs at any level, the music root's own songs too).
+/* MP3 library: a tree under the music root (sub-folders to depth PC_LIB_DEPTH, songs at any level, the music root's own songs too).
+ * pc_library_scan_card (2026-12-05): the music root is the CARD. Its own songs, plus those of the flattened top folders export / music (any case) / 音乐 /
+ * 音樂 (pc_library_is_root_name), are the root's own songs (the card's first, then export, then the others by strcmp); the card's other top folders and the
+ * flattened folders' sub-folders together are the root's children (sorted by name; two same-named folders from different places stay two folders, their
+ * paths differ). Top folders that hold no music (pc_library_skip_top: _player, photos, lists, ...) are left out. Paths stay the real absolute paths;
+ * PC_LIB_DEPTH counts below the card or below a flattened folder.
  * Index file /_player/index/library.bin: "JCLB", version, counts, tracks, folders, string pool, "BLCJ".
  * Order: tracks and folders are stored depth first. A folder's own songs come first, then the songs of its sub-folders in name order, so the songs of a
  * folder including its whole sub-tree are ONE contiguous range [first, first + sub_count) and its own songs the head of it [first, first + count).
@@ -41,6 +46,7 @@ typedef struct {
     int root_own, root_nchild;             /* the music root's own songs (tracks [0, root_own)) and its direct sub-folders */
     uint32_t newest_date;
     uint32_t skipped_big;                  /* audio files above PC_FILE_MAX (2 GiB - 1) that the last scan left out; 0 for a loaded index */
+    uint32_t skipped_long;                 /* audio files / folders the last scan left out because their path is 512 bytes or more; 0 for a loaded index */
 } pc_library_t;
 
 typedef void (*pc_scan_cb)(int done, void *u);   /* every 16 files */
@@ -51,7 +57,22 @@ void  pc_bigmem_set(void *(*realloc_fn)(void *, size_t), void (*free_fn)(void *)
 void *pc_bigmem_realloc(void *p, size_t n);
 void  pc_bigmem_free(void *p);
 
-int  pc_library_scan(const char *export_root, pc_library_t *lib, pc_scan_cb cb, void *u);  /* 0, or -errno (lib left empty) */
+int  pc_library_scan(const char *root, pc_library_t *lib, pc_scan_cb cb, void *u);  /* one root folder: 0, or -errno (lib left empty) */
+/* the card as the library (2026-12-05): the top folders flattened into the top level are "export" and "music" in any ASCII case (FAT names ignore case), "音乐", "音樂" */
+#define PC_LIB_ROOTS    4                 /* flattened folders a scan takes: a FAT card (names case-insensitive) holds at most these 4 */
+#define PC_LIB_ROOT_LEN 256
+bool pc_library_is_root_name(const char *name);
+/* a top folder of the card that is never music (any ASCII case): _player and the content folders of pc_paths.h (photos lists vocab chiptune fortune instrument),
+ * and what operating systems leave (System Volume Information, LOST.DIR, $RECYCLE.BIN, RECYCLER, Android, FOUND.nnn). Only the top level. */
+bool pc_library_skip_top(const char *name);
+/* the flattened folders directly under card (a trailing '/' of card is ignored): export first, then the others by strcmp; returns how many (<= max; 0 when card cannot be read) */
+int  pc_library_find_roots(const char *card, char roots[][PC_LIB_ROOT_LEN], int max);
+/* anything on the card a scan could take: an audio file at the top, or a top folder that is not skipped (dot names and pc_library_skip_top left out).
+ * The boot check for a missing index: a card with only _player / photos ... does not start a scan. */
+bool pc_library_card_has_music(const char *card);
+/* the whole card (see the top comment): 0, or -errno (the card cannot be read, or out of memory; lib left empty). An empty card is an empty library;
+ * a flattened folder that cannot be read is left out. */
+int  pc_library_scan_card(const char *card, pc_library_t *lib, pc_scan_cb cb, void *u);
 int  pc_library_save(const pc_library_t *lib, const char *path);   /* tmp + rename */
 int  pc_library_load(pc_library_t *lib, const char *path);         /* -ENOENT, -EINVAL (bad/old/short), -ENOMEM */
 void pc_library_free(pc_library_t *lib);

@@ -83,7 +83,7 @@ static void test_hp_absvol_key(void)
     const pc_setting_t *s = pc_settings(&n);
     for (int i = 0; i < n; i++)
         if (!strcmp(s[i].key, "hp_absvol")) { def = s[i].def; CHECK(!s[i].reboot); }   /* the next connection takes it: no reboot */
-    CHECK_EQ_INT(def, 1);
+    CHECK_EQ_INT(def, 0);                                                            /* off by default since 2026-12-05 */
 }
 
 /* the toy sound effects' switch (sfx): 0 off, 1 on (default); the web settings page sets it, no reboot */
@@ -118,7 +118,7 @@ static void test_cover_auto_key(void)
 static void test_moved_keys(void)
 {
     static const struct { const char *k; int ok, bad, def; bool reboot; } M[] = {
-        { "volume_max", 20, 19, 100, false }, { "rg", 2, 3, 1, false }, { "rg_untag", -12, -13, 0, false }, { "cover_smooth", 1, 2, 0, false },
+        { "volume_max", 20, 19, 100, false }, { "vol_step", 5, 6, 1, false }, { "rg", 2, 3, 1, false }, { "rg_untag", -12, -13, 0, false }, { "cover_smooth", 1, 2, 0, false },
         { "cover_auto", 0, 2, 1, false }, { "haptic_mv", 640, 639, 1280, false }, { "haptic_ms", 30, 31, 8, false }, { "cast_q", 2, 4, 1, true },
         { "home_hold_ms", 4000, 4001, 3000, false },
         { "album_sec", 300, 301, 30, false }, { "album_fade", 0, 2, 1, false }, { "gapless", 0, 2, 1, false }, { "vocab_new", 50, 1001, 10, false },
@@ -140,6 +140,8 @@ static void test_moved_keys(void)
     CHECK_EQ_INT(pc_setting_check("home_hold_ms", "2500", &v), -1);    /* CF2: only 2000 / 3000 / 4000 */
     CHECK_EQ_INT(pc_setting_check("home_hold_ms", "2000", &v), 0);
     CHECK_EQ_INT(pc_setting_check("dac_bits", "20", &v), -1);
+    CHECK_EQ_INT(pc_setting_check("vol_step", "0", &v), -1);            /* 1..5 only */
+    CHECK_EQ_INT(pc_setting_check("vol_step", "1", &v), 0);
 }
 
 static void test_table(void)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.05 — fixes from the third user report
+
+Tested on the host and in the simulator only (not yet on the boards):
+- Music is found in any folder on the card, at any depth, and directly in the card root. Before, only the `export` folder was read, so a top-level `Music` folder never showed up. The folders `export`, `music` (any case), `音乐` and `音樂` are shown merged at the top of the library. Device and content folders (`_player`, photos, lists, vocab, chiptune, fortune, instrument) and system folders are not read. The library is rescanned once after the update.
+- WAV files show title, artist, album, date and track from their LIST/INFO tags and from an embedded ID3 tag, including its cover.
+- The lyrics page also reads lyrics embedded in the song (MP3 USLT, FLAC/Ogg LYRICS, M4A ©lyr) when there is no `.lrc` file; the `.lrc` file still wins. Embedded lyrics without time tags show a message instead of "no lyrics".
+- New web setting "volume change per knob step" (1-5, default 1; it was fixed at 2).
+- Headphone volume sync (AVRCP absolute volume) is now off by default and moved to the web tool's advanced settings; a saved choice is kept. With it off, the player's own volume is used, in small even steps.
+- Fixed a possible out-of-bounds read on FLAC/Ogg files with a damaged comment header.
+
+The TF card pack is unchanged: keep the one from 2026.12.01.
+
 ## 2026.12.04 — fixes from the second user reports (diagnostics logs)
 
 Fixed, tested on the host and in the simulator only (not yet confirmed with the reporters' headsets):

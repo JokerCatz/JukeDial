@@ -5,6 +5,7 @@
 #include "bsp/bsp_display.h"
 #include "bt_svc.h"
 #include "cfg.h"
+#include "pc/pc_volume.h"
 #include "vol_out.h"
 #include "clock_svc.h"
 #include "time/clock.h"
@@ -110,10 +111,9 @@ static void step_bright(int d)
     cfg_set_int("brightness", v);
     bsp_display_backlight_set((uint8_t)v);
 }
-static void step_vol(int d)
+static void step_vol(int d)   /* one press = one knob detent (vol_step), stops at 0 and volume_max */
 {
-    int mx = cfg_int("volume_max", 100), v = app_volume() + d;
-    v = v < 0 ? 0 : v > mx ? mx : v;
+    const int v = pc_volume_step(app_volume(), d, cfg_int("volume_max", 100), cfg_vol_step());
     app_set_volume(v);
     if (ui_volume_hook) ui_volume_hook(v);
 }

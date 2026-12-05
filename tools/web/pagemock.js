@@ -4,7 +4,7 @@
 /* cjk-allow-begin: the pretend device and its tests (webcheck) answer and assert in 繁中 */
 if(location.search.includes('demo')||location.search.includes('mockserial')){
  const D={volume:48,stations:[{name:'Retro Lofi Chiptune Radio',url:'http://a5.asurahosting.com:8150/radio.mp3'},{name:'Radio GamePlay',url:'http://c22.radioboss.fm:8144/GamePlay'},{name:'Kaaos Chiptune',url:'http://stream.kaaosradio.fi:8000/chip'}],
-  presets:['mixed.toml','warm.toml'],apps:[],cfg:{brightness:60,volume_max:100,haptic_mv:1280,haptic_ms:8,home_hold_ms:3000,cover_smooth:0,cast_q:1,bt_mode:0,hp_absvol:1,rg:1,rg_untag:0,toysfx:1,splash:1,cover_auto:1,album_sec:30,album_fade:1,vocab_new:10,gapless:1,dac_bits:32,dac_hard_rate:384000,dac_hpf:1,dac_fs:0,dac_amute:1,bt_codec:3,bt_rate:96000,bt_bits:24,bt_chan:0,dac_slot24_from:0,ldac_kbps:990,cstep:1,font_src:0,lang:0,rotate:0,exp_fmt:0,amiga_mix:0},radio:1};
+  presets:['mixed.toml','warm.toml'],apps:[],cfg:{brightness:60,volume_max:100,vol_step:1,haptic_mv:1280,haptic_ms:8,home_hold_ms:3000,cover_smooth:0,cast_q:1,bt_mode:0,hp_absvol:0,rg:1,rg_untag:0,toysfx:1,splash:1,cover_auto:1,album_sec:30,album_fade:1,vocab_new:10,gapless:1,dac_bits:32,dac_hard_rate:384000,dac_hpf:1,dac_fs:0,dac_amute:1,bt_codec:3,bt_rate:96000,bt_bits:24,bt_chan:0,dac_slot24_from:0,ldac_kbps:990,cstep:1,font_src:0,lang:0,rotate:0,exp_fmt:0,amiga_mix:0},radio:1};
  const T={'mixed.toml':'format = 1\nname = "Mixed"\n\n[[music]]\nkind = "tape"\n\n[[music]]\nkind = "crossfeed"\n\n[[music]]\nkind = "compressor"\nparams = { threshold_db = -20, ratio = 3 }\n\n[[music]]\nkind = "tone"\nmix = 0.5\nparams = { warmth = 0.4 }\n\n[[master]]\nkind = "limiter"\n\n[[sends]]\nfrom = 1\nlevel = 0.3\nnodes = [{ kind = "freeverb" }]\n'};
  const P=(id,zh,lo,hi,def,step,unit,flags=0,extra={})=>({id,zh,en:id,lo,hi,def,step,unit,flags,v:def,...extra});
  D.apps=[{id:'gain',zh:'音量增益',desc_zh:'整體調大或調小。',cls:'light',look:'off',why:'',on:false,params:[P('gain_db','增益',-24,12,0,.5,1)]},
@@ -85,17 +85,18 @@ if(location.search.includes('demo')||location.search.includes('mockserial')){
     document.title='MOCK-TZ '+r.join(' ');return}
    if(location.search.includes('settings')){const r=[],sleep=ms=>new Promise(x=>setTimeout(x,ms));      /* the moved settings: a control each, with the range the device had, and a change reaches config_set */
     try{await sleep(200);document.querySelector('nav button[data-t=dev]').click();await sleep(500);
-     const moved=['volume_max','rg','rg_untag','cover_smooth','cover_auto','haptic_mv','haptic_ms','home_hold_ms','cast_q','album_sec','album_fade','vocab_new','gapless','dac_bits','ldac_kbps','cstep','font_src','splash'];
+     const moved=['volume_max','vol_step','hp_absvol','rg','rg_untag','cover_smooth','cover_auto','haptic_mv','haptic_ms','home_hold_ms','cast_q','album_sec','album_fade','vocab_new','gapless','dac_bits','ldac_kbps','cstep','font_src','splash'];
      const sels=[...document.querySelectorAll('#dev .set select')],lab=m=>SET[m].label,has=m=>sels.some(x=>x.parentElement.firstChild.firstChild.textContent==lab(m));
      const miss=moved.filter(m=>!has(m));r.push(miss.length?'CTRL-FAIL '+miss.join(','):'CTRL-OK');
      const ctl=m=>sels.find(x=>x.parentElement.firstChild.firstChild.textContent==lab(m));
-     const vm=ctl('volume_max'),ru=ctl('rg_untag');
+     const vm=ctl('volume_max'),ru=ctl('rg_untag'),vs=ctl('vol_step');
+     r.push(vs&&vs.options.length==5&&vs.value=='1'&&vs.parentElement.parentElement.id=='g-sound'&&ctl('hp_absvol').value=='0'&&ctl('hp_absvol').parentElement.parentElement.id=='g-adv'?'VOLSTEP-OK':'VOLSTEP-FAIL');
      r.push(vm.options.length==17&&[...vm.options].some(o=>o.value=='85')&&!vm.querySelector('option[value="15"]')&&ru.options.length==19&&[...ru.options].some(o=>o.value=='-12')&&[...ru.options].some(o=>o.value=='6')?'RANGE-OK':'RANGE-FAIL '+vm.options.length+'/'+ru.options.length);
      r.push(!ctl('haptic_mv').querySelector('option[value="0"]')?'HAPTIC-NOOFF-OK':'HAPTIC-NOOFF-FAIL');
      const ds=ctl('dac_bits');ds.value='16';ds.dispatchEvent(new Event('change'));await sleep(200);
      const as=ctl('album_sec');as.value='60';as.dispatchEvent(new Event('change'));await sleep(200);
      const c=D.setCalls||[];r.push(c.some(x=>x.dac_bits===16)&&c.some(x=>x.album_sec===60)?'SET-OK':'SET-FAIL '+JSON.stringify(c));
-     r.push(document.querySelector('#g-adv').children.length==7&&document.querySelector('#g-tools').children.length==1?'GROUPS-OK':'GROUPS-FAIL '+document.querySelector('#g-adv').children.length+'/'+document.querySelector('#g-tools').children.length)}catch(e){r.push('ERR '+e.message)}
+     r.push(document.querySelector('#g-adv').children.length==8&&document.querySelector('#g-tools').children.length==1?'GROUPS-OK':'GROUPS-FAIL '+document.querySelector('#g-adv').children.length+'/'+document.querySelector('#g-tools').children.length)}catch(e){r.push('ERR '+e.message)}
     document.title='MOCK-SETTINGS '+r.join(' ');return}
    if(location.search.includes('buttons')){const r=[];document.querySelector('#rlist .st button').click();await new Promise(x=>setTimeout(x,300));
     r.push(playingIdx==0?'PLAY-OK':'PLAY-FAIL');$('#editbtn').click();r.push($('#rlist').querySelectorAll('input').length>=2?'EDIT-OK':'EDIT-FAIL');

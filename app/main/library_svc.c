@@ -3,7 +3,6 @@
 #include "pc/pc_paths.h"
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include "cfg.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -37,8 +36,7 @@ void library_svc_load(void)
     s_gen++;
     printf("APP library loaded rc=%d n=%d folders=%d ms=%lld\n", rc, g_lib.n, g_lib.nfolders, (esp_timer_get_time() - t0) / 1000);
     if (!rc) thumb_svc_library_changed();         /* the cover cache follows the index (a failed load prunes nothing) */
-    struct stat st;
-    if (rc && g_sd_ok && !stat(LIB_EXPORT, &st)) { printf("APP library rescan reason=index rc=%d\n", rc); library_rescan(); }
+    if (rc && g_sd_ok && pc_library_card_has_music(LIB_CARD)) {   /* music can be anywhere on the card; only _player, photos ...: no scan */ printf("APP library rescan reason=index rc=%d\n", rc); library_rescan(); }
 }
 
 static void progress(int done, void *u) { (void)u; s_done = done; vTaskDelay(1); }
@@ -63,11 +61,12 @@ static void scan_task(void *arg)
 {
     (void)arg;
     int64_t t0 = esp_timer_get_time();
-    int rc = s_rc = pc_library_scan(LIB_EXPORT, &s_new, progress, NULL);
+    int rc = s_rc = pc_library_scan_card(LIB_CARD, &s_new, progress, NULL);
     pc_int_mkdir(PC_INDEX_DIR);
     int sv = rc ? rc : pc_library_save(&s_new, LIB_INDEX);
     printf("APP scan n=%d folders=%d rc=%d save=%d ms=%lld\n", s_new.n, s_new.nfolders, rc, sv, (esp_timer_get_time() - t0) / 1000);
     if (s_new.skipped_big) printf("APP lib big files skipped=%u\n", (unsigned)s_new.skipped_big);
+    if (s_new.skipped_long) printf("APP lib long paths skipped=%u\n", (unsigned)s_new.skipped_long);
     ui_async(swap_cb, NULL);
     vTaskDelete(NULL);
 }

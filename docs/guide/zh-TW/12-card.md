@@ -8,7 +8,7 @@
 
 | 路徑 | 內容 |
 |---|---|
-| `export/<專輯>/*.mp3 cover.jpg` | 你的音樂：只掃描 `export/`，一層資料夾（一個資料夾＝一張專輯）；支援 MP3、FLAC、Ogg／Opus、M4A、WAV 與模組音樂；2 GiB 以上的檔案會略過 |
+| `export/<專輯>/*.mp3 cover.jpg` | 你的音樂：卡上任何資料夾（含最上層）都掃，最多 8 層；`export/`、`music/`（大小寫不拘）、`音乐/`、`音樂/` 的內容直接排在曲庫最上層；不掃 `_player/`、`photos/`、`lists/`、`vocab/`、`chiptune/`、`fortune/`、`instrument/` 與系統資料夾（大小寫不拘）；支援 MP3、FLAC、Ogg／Opus、M4A、WAV 與模組音樂；2 GiB 以上的檔案會略過 |
 | `lists/*.zip`、`vocab/*.zip` | 單字卡清單，用 `tools/gen/make_lists.py`、`tools/gen/make_vocab.py` 製作，由網頁工具上傳 |
 | `photos/*.jpg` | 相片 |
 | `chiptune/<系統>.zip` | 晶片音樂 |

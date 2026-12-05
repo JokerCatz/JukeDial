@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include <dirent.h>
 #include <fcntl.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -201,7 +203,7 @@ static void test_scan_replaygain(void)
     pc_library_free(&lib);
 }
 
-/* an index of the flat-folder layout (version 6) is not loaded: the library rescans */
+/* an index of an older layout (version 7: export only, 6: flat folders) is not loaded: the library rescans */
 static void test_index_old_version(void)
 {
     pc_library_t a, b;
@@ -211,8 +213,8 @@ static void test_index_old_version(void)
     fseek(f, 4, SEEK_SET);
     uint32_t v;
     CHECK(fread(&v, 4, 1, f) == 1);
-    CHECK_EQ_INT(v, 7);
-    v = 6;
+    CHECK_EQ_INT(v, 8);
+    v = 7;
     fseek(f, 4, SEEK_SET);
     fwrite(&v, 4, 1, f);
     fclose(f);
@@ -592,8 +594,601 @@ static void test_scan_experimental_blind(void)
     snprintf(cmd, sizeof cmd, "rm -rf %s", r2);
     CHECK(system(cmd) == 0);
 }
+/* ---- music roots (2026-12-05): export, music in any ASCII case, 音乐, 音樂 at the top of the card, merged into one library ---- */
+static void test_root_names(void)
+{
+    CHECK(pc_library_is_root_name("export"));
+    CHECK(pc_library_is_root_name("Export") && pc_library_is_root_name("EXPORT"));     /* FAT names ignore case: Export is export (as v7 found it on the card) */
+    CHECK(pc_library_is_root_name("music") && pc_library_is_root_name("Music") && pc_library_is_root_name("MUSIC") && pc_library_is_root_name("mUsIc"));
+    CHECK(pc_library_is_root_name("音乐") && pc_library_is_root_name("音樂"));
+    CHECK(!pc_library_is_root_name("musics") && !pc_library_is_root_name("my music") && !pc_library_is_root_name("musi") && !pc_library_is_root_name("music "));
+    CHECK(!pc_library_is_root_name("音乐2") && !pc_library_is_root_name("音") && !pc_library_is_root_name(""));
+    CHECK(!pc_library_is_root_name("_player") && !pc_library_is_root_name("photos") && !pc_library_is_root_name("Songs") && !pc_library_is_root_name("chiptune"));
+}
+
+static void card_new(char *r) { strcpy(r, "/tmp/pc_libc_XXXXXX"); CHECK(mkdtemp(r) != NULL); }
+static void card_rm(const char *r) { char cmd[96]; snprintf(cmd, sizeof cmd, "rm -rf %s", r); CHECK(system(cmd) == 0); }
+static void check_ranges(const pc_library_t *lib)        /* every sub-tree's songs are exactly its contiguous range; root songs [0, root_own) */
+{
+    for (int t = 0; t < lib->n; t++) CHECK((lib->tracks[t].folder == PC_NO_FOLDER) == (t < lib->root_own));
+    for (int f = 0; f < lib->nfolders; f++) {
+        int in = 0;
+        for (int t = 0; t < lib->n; t++) {
+            const int g = lib->tracks[t].folder == PC_NO_FOLDER ? -1 : lib->tracks[t].folder;
+            const bool inside = g >= 0 && pc_library_folder_in(lib, f, g);
+            in += inside;
+            CHECK(inside == (t >= lib->folders[f].first && t < lib->folders[f].first + lib->folders[f].sub_count));
+        }
+        CHECK_EQ_INT(in, lib->folders[f].sub_count);
+    }
+    int k = 0;
+    for (int c = pc_library_first_child(lib, -1); c >= 0; c = pc_library_next_sibling(lib, c, -1), k++) CHECK_EQ_INT(lib->folders[c].parent, -1);
+    CHECK_EQ_INT(k, lib->root_nchild);
+}
+static void path_is(const pc_library_t *lib, uint32_t off, const char *r, const char *rel)
+{
+    char want[256];
+    snprintf(want, sizeof want, "%s/%s", r, rel);
+    CHECK_STR(pc_str(lib, off), want);
+}
+
+static void test_find_roots(void)
+{
+    char r[64];
+    card_new(r);
+    dir(r, "music"); dir(r, "音樂"); dir(r, "export"); dir(r, "photos"); dir(r, "Songs"); dir(r, "音乐"); dir(r, "_player"); dir(r, "musics");
+    put(r, "Music.mp3");                                      /* a file with a root's name is not a root */
+    char roots[PC_LIB_ROOTS][PC_LIB_ROOT_LEN];
+    const int n = pc_library_find_roots(r, roots, PC_LIB_ROOTS);
+    CHECK_EQ_INT(n, 4);
+    char want[256];
+    snprintf(want, sizeof want, "%s/export", r); CHECK_STR(roots[0], want);   /* export first, then by strcmp */
+    snprintf(want, sizeof want, "%s/music", r);  CHECK_STR(roots[1], want);
+    snprintf(want, sizeof want, "%s/音乐", r);   CHECK_STR(roots[2], want);
+    snprintf(want, sizeof want, "%s/音樂", r);   CHECK_STR(roots[3], want);
+    CHECK_EQ_INT(pc_library_find_roots(r, roots, 2), 2);      /* max respected, still export first */
+    snprintf(want, sizeof want, "%s/export", r); CHECK_STR(roots[0], want);
+    CHECK_EQ_INT(pc_library_find_roots("/nonexistent/card", roots, PC_LIB_ROOTS), 0);
+    card_rm(r);
+}
+
+/* one flattened folder of each name alone: its songs and folders are at the top, beside a song directly on the card */
+static void test_scan_card_single_root(void)
+{
+    static const char *const names[] = { "export", "Music", "音乐", "音樂" };
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
+        char r[64], rel[128];
+        card_new(r);
+        dir(r, names[i]);
+        snprintf(rel, sizeof rel, "%s/own.mp3", names[i]); put(r, rel);
+        snprintf(rel, sizeof rel, "%s/Album", names[i]); dir(r, rel);
+        snprintf(rel, sizeof rel, "%s/Album/a.mp3", names[i]); put(r, rel);
+        dir(r, "photos"); put(r, "photos/stray.mp3");          /* a content folder: not scanned */
+        put(r, "top.mp3");                                     /* a song directly on the card: a root song, the card's come first */
+        pc_library_t lib;
+        CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+        CHECK_EQ_INT(lib.n, 3);
+        CHECK_EQ_INT(lib.root_own, 2);
+        CHECK_EQ_INT(lib.root_nchild, 1);
+        CHECK_EQ_INT(lib.nfolders, 1);
+        path_is(&lib, lib.tracks[0].path, r, "top.mp3");
+        snprintf(rel, sizeof rel, "%s/own.mp3", names[i]); path_is(&lib, lib.tracks[1].path, r, rel);
+        snprintf(rel, sizeof rel, "%s/Album", names[i]); path_is(&lib, lib.folders[0].path, r, rel);
+        CHECK_STR(pc_str(&lib, lib.folders[0].name), "Album");
+        check_ranges(&lib);
+        pc_library_free(&lib);
+        card_rm(r);
+    }
+}
+
+/* export + Music: root songs of both first (export's, then Music's), top folders of both sorted by name, a same-named folder stays two folders */
+static void test_scan_card_merged(void)
+{
+    char r[64];
+    card_new(r);
+    dir(r, "export"); dir(r, "Music"); dir(r, "lists"); put(r, "lists/no.mp3");
+    put(r, "export/e2.mp3"); put(r, "export/e1.mp3"); put(r, "Music/m1.mp3");
+    dir(r, "export/Rock"); put(r, "export/Rock/er.mp3"); dir(r, "export/Rock/Live"); put(r, "export/Rock/Live/el.mp3");
+    dir(r, "export/Zed"); put(r, "export/Zed/z.mp3");
+    dir(r, "Music/Rock"); put(r, "Music/Rock/mr.mp3");
+    dir(r, "Music/Jazz"); put(r, "Music/Jazz/j.mp3");
+    dir(r, "Music/Empty");                                     /* nothing playable: not a folder */
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 8);
+    CHECK_EQ_INT(lib.root_own, 3);
+    path_is(&lib, lib.tracks[0].path, r, "export/e1.mp3");
+    path_is(&lib, lib.tracks[1].path, r, "export/e2.mp3");
+    path_is(&lib, lib.tracks[2].path, r, "Music/m1.mp3");
+    CHECK_EQ_INT(lib.root_nchild, 4);                          /* Jazz, Rock (export), Rock (Music), Zed */
+    CHECK_EQ_INT(lib.nfolders, 5);                             /* + export/Rock/Live */
+    CHECK_STR(pc_str(&lib, lib.folders[0].name), "Jazz");
+    path_is(&lib, lib.folders[0].path, r, "Music/Jazz");
+    CHECK_STR(pc_str(&lib, lib.folders[1].name), "Rock");
+    path_is(&lib, lib.folders[1].path, r, "export/Rock");     /* same name: the export one first (root order) */
+    CHECK_EQ_INT(lib.folders[1].nsub, 2);
+    CHECK_EQ_INT(lib.folders[1].sub_count, 2);
+    CHECK_EQ_INT(lib.folders[2].parent, 1);
+    path_is(&lib, lib.folders[2].path, r, "export/Rock/Live");
+    CHECK_STR(pc_str(&lib, lib.folders[3].name), "Rock");
+    path_is(&lib, lib.folders[3].path, r, "Music/Rock");
+    CHECK_EQ_INT(lib.folders[3].sub_count, 1);
+    path_is(&lib, lib.tracks[lib.folders[3].first].path, r, "Music/Rock/mr.mp3");
+    CHECK_STR(pc_str(&lib, lib.folders[4].name), "Zed");
+    CHECK_EQ_INT(pc_library_child(&lib, -1, 2), 3);
+    check_ranges(&lib);
+    char p[128];
+    snprintf(p, sizeof p, "%s/lib.bin", r);                    /* the merged view survives save / load */
+    CHECK_EQ_INT(pc_library_save(&lib, p), 0);
+    pc_library_t b;
+    CHECK_EQ_INT(pc_library_load(&b, p), 0);
+    CHECK_EQ_INT(b.n, 8); CHECK_EQ_INT(b.nfolders, 5); CHECK_EQ_INT(b.root_own, 3); CHECK_EQ_INT(b.root_nchild, 4);
+    CHECK(!memcmp(b.folders, lib.folders, 5 * sizeof *b.folders));
+    CHECK(!memcmp(b.tracks, lib.tracks, 8 * sizeof *b.tracks));
+    pc_library_free(&b);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* Chinese folder and file names, Simplified and Traditional, inside a root */
+static void test_scan_card_chinese(void)
+{
+    char r[64];
+    card_new(r);
+    dir(r, "音樂"); dir(r, "音樂/周杰倫"); put(r, "音樂/周杰倫/晴天.mp3"); dir(r, "音樂/流行音乐"); put(r, "音樂/流行音乐/后来.flac");
+    put(r, "音樂/歌.mp3");
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 3);
+    CHECK_EQ_INT(lib.root_own, 1);
+    CHECK_EQ_INT(lib.nfolders, 2);
+    CHECK_STR(pc_str(&lib, lib.tracks[0].title), "歌");
+    CHECK_STR(pc_str(&lib, lib.folders[0].name), strcmp("周杰倫", "流行音乐") < 0 ? "周杰倫" : "流行音乐");
+    path_is(&lib, lib.tracks[lib.folders[0].first].path, r, strcmp("周杰倫", "流行音乐") < 0 ? "音樂/周杰倫/晴天.mp3" : "音樂/流行音乐/后来.flac");
+    CHECK_EQ_INT(pc_library_find(&lib, "x"), -1);
+    char p[256]; snprintf(p, sizeof p, "%s/音樂/周杰倫/晴天.mp3", r);
+    CHECK(pc_library_find(&lib, p) >= 0);
+    check_ranges(&lib);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* PC_LIB_DEPTH counts below each root, also below a non-export one */
+static void test_scan_card_depth(void)
+{
+    char r[64], rel[256];
+    card_new(r);
+    dir(r, "MUSIC");
+    strcpy(rel, "MUSIC");
+    for (int d = 1; d <= PC_LIB_DEPTH + 2; d++) {
+        char n[8]; snprintf(n, sizeof n, "/d%d", d);
+        strcat(rel, n);
+        dir(r, rel);
+        char f[300]; snprintf(f, sizeof f, "%s/s.mp3", rel);
+        put(r, f);
+    }
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.nfolders, PC_LIB_DEPTH);
+    CHECK_EQ_INT(lib.n, PC_LIB_DEPTH);
+    CHECK_EQ_INT(lib.folders[0].nsub, PC_LIB_DEPTH);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* nothing to scan: an empty library, no error; a card that cannot be read: the error a missing export gave (the app keeps what it had) */
+static void test_scan_card_empty_and_none(void)
+{
+    char r[64];
+    card_new(r);
+    pc_library_t lib;
+    CHECK(!pc_library_card_has_music(r));
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);              /* an empty card */
+    CHECK_EQ_INT(lib.n, 0);
+    pc_library_free(&lib);
+    dir(r, "photos"); put(r, "photos/a.mp3");                                 /* music only in a skipped folder */
+    dir(r, "_player"); put(r, "_player/x.mp3"); put(r, ".hidden.mp3"); put(r, "readme.txt");
+    CHECK(!pc_library_card_has_music(r));
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 0);
+    pc_library_free(&lib);
+    put(r, "a.flac"); CHECK(pc_library_card_has_music(r));                    /* a song at the top */
+    char p[128]; snprintf(p, sizeof p, "%s/a.flac", r); remove(p);
+    dir(r, "Songs"); CHECK(pc_library_card_has_music(r));                      /* any folder that is not skipped (maybe empty: the scan tells) */
+    dir(r, "export"); dir(r, "Music"); dir(r, "Music/Empty");
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 0);
+    CHECK_EQ_INT(lib.nfolders, 0);
+    CHECK_EQ_INT(lib.root_own, 0);
+    CHECK_EQ_INT(lib.root_nchild, 0);
+    pc_library_free(&lib);
+    CHECK(pc_library_scan_card("/nonexistent/card", &lib, NULL, NULL) == -ENOENT);
+    CHECK(!pc_library_card_has_music("/nonexistent/card"));
+    card_rm(r);
+}
+
+static void test_skip_top(void)
+{
+    CHECK(pc_library_skip_top(PC_INT_NAME) && pc_library_skip_top("photos") && pc_library_skip_top("lists") && pc_library_skip_top("vocab"));
+    CHECK(pc_library_skip_top("chiptune") && pc_library_skip_top("fortune") && pc_library_skip_top("instrument"));
+    CHECK(pc_library_skip_top("System Volume Information") && pc_library_skip_top("LOST.DIR") && pc_library_skip_top("$RECYCLE.BIN") && pc_library_skip_top("$Recycle.Bin"));
+    CHECK(pc_library_skip_top("FOUND.000") && pc_library_skip_top("found.123") && !pc_library_skip_top("FOUND.1") && !pc_library_skip_top("FOUND.ABC") && !pc_library_skip_top("FOUND.0001"));
+    CHECK(!pc_library_skip_top("export") && !pc_library_skip_top("Music") && !pc_library_skip_top("Songs") && !pc_library_skip_top("我的歌") && !pc_library_skip_top("abc123"));
+    CHECK(!pc_library_skip_top("Photos2") && !pc_library_skip_top("my photos") && !pc_library_skip_top(""));
+    CHECK(pc_library_skip_top("Photos") && pc_library_skip_top("CHIPTUNE") && pc_library_skip_top("Instrument") && pc_library_skip_top("_PLAYER"));   /* any case */
+    CHECK(pc_library_skip_top("Android") && pc_library_skip_top("android") && pc_library_skip_top("RECYCLER") && !pc_library_skip_top("Androids"));
+}
+
+/* any folder on the card is music: Songs, 我的歌, abc123 at the top; songs directly on the card; a card folder and an export folder of the same name stay two */
+static void test_scan_card_any_folder(void)
+{
+    char r[64];
+    card_new(r);
+    put(r, "a.mp3"); put(r, "cover.jpg");
+    dir(r, "Songs"); put(r, "Songs/s.mp3");
+    dir(r, "我的歌"); dir(r, "我的歌/老歌"); put(r, "我的歌/老歌/月亮代表我的心.mp3");
+    dir(r, "abc123"); dir(r, "abc123/x"); dir(r, "abc123/x/y"); put(r, "abc123/x/y/deep.ogg");
+    dir(r, "Rock"); put(r, "Rock/card.mp3");
+    dir(r, "export"); dir(r, "export/Rock"); put(r, "export/Rock/exp.mp3"); put(r, "export/e.mp3");
+    dir(r, "instrument"); dir(r, "instrument/kits"); put(r, "instrument/kits/kick.wav");   /* kit samples are no songs */
+    dir(r, "chiptune"); put(r, "chiptune/a.sid");
+    dir(r, "Photos"); put(r, "Photos/p.mp3");                                 /* skipped in any case */
+    dir(r, "MUSIC"); put(r, "MUSIC/m.mp3");                                   /* flattened in any case */
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 8);
+    CHECK_EQ_INT(lib.root_own, 3);
+    path_is(&lib, lib.tracks[0].path, r, "a.mp3");                             /* the card's, then export's, then the others' */
+    path_is(&lib, lib.tracks[1].path, r, "export/e.mp3");
+    path_is(&lib, lib.tracks[2].path, r, "MUSIC/m.mp3");
+    CHECK_EQ_INT(lib.root_nchild, 5);                                          /* Rock(card) Rock(export) Songs abc123 我的歌 */
+    int c = pc_library_first_child(&lib, -1);
+    path_is(&lib, lib.folders[c].path, r, "Rock");
+    c = pc_library_next_sibling(&lib, c, -1); path_is(&lib, lib.folders[c].path, r, "export/Rock");
+    c = pc_library_next_sibling(&lib, c, -1); path_is(&lib, lib.folders[c].path, r, "Songs");
+    c = pc_library_next_sibling(&lib, c, -1); path_is(&lib, lib.folders[c].path, r, "abc123");
+    CHECK_EQ_INT(lib.folders[c].nsub, 3);
+    c = pc_library_next_sibling(&lib, c, -1); path_is(&lib, lib.folders[c].path, r, "我的歌");
+    CHECK_EQ_INT(pc_library_next_sibling(&lib, c, -1), -1);
+    check_ranges(&lib);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* the reported case: a top folder "Music" with songs at depth 1..5 */
+static void test_scan_card_music_deep(void)
+{
+    char r[64], rel[256] = "Music";
+    card_new(r);
+    dir(r, "Music");
+    put(r, "Music/0.mp3");
+    for (int d = 1; d <= 5; d++) {
+        char n[16]; snprintf(n, sizeof n, "/層%d", d);
+        strcat(rel, n);
+        dir(r, rel);
+        char f[300]; snprintf(f, sizeof f, "%s/%d.flac", rel, d);
+        put(r, f);
+    }
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 6);
+    CHECK_EQ_INT(lib.root_own, 1);
+    CHECK_EQ_INT(lib.root_nchild, 1);
+    CHECK_EQ_INT(lib.nfolders, 5);
+    path_is(&lib, lib.tracks[0].path, r, "Music/0.mp3");
+    path_is(&lib, lib.folders[0].path, r, "Music/層1");
+    path_is(&lib, lib.tracks[5].path, r, "Music/層1/層2/層3/層4/層5/5.flac");
+    check_ranges(&lib);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* ---- randomized cards against an independent walk (the oracle) ---- */
+static uint32_t s_rnd, s_seed;
+static bool s_in_random;
+static void seed_report(void) { if (s_in_random) fprintf(stderr, "test_scan_card_random: failed at seed %u\n", s_seed); }
+static uint32_t rnd(uint32_t n) { s_rnd = s_rnd * 1103515245u + 12345u; return ((s_rnd >> 8) & 0xFFFFFF) % n; }
+static const char *const rnd_names[] = { "a", "B", "Rock", "rock", "Live Set", "mIxEd CaSe", "x 1", "流行", "周杰倫", "专辑", "後來", "我的 歌", "日本語", "zz", "Δ", "abc123", "A B C" };
+static const char *const rnd_audio[] = { ".mp3", ".MP3", ".flac", ".ogg", ".wav", ".Opus", ".m4a" };
+static const char *const rnd_other[] = { ".txt", ".jpg", ".lrc", ".cue", "" };
+static const char *const oracle_skip[] = { "_player", "photos", "lists", "vocab", "chiptune", "fortune", "instrument", "System Volume Information", "LOST.DIR", "$RECYCLE.BIN", "RECYCLER", "Android", "FOUND.000" };
+static const char *const rnd_skip_made[] = { "_player", "photos", "Photos", "lists", "VOCAB", "chiptune", "Fortune", "instrument", "INSTRUMENT", "System Volume Information", "LOST.DIR", "$RECYCLE.BIN", "RECYCLER", "Android", "FOUND.000" };
+/* names below the top: the skipped and flattened names too, which must be ordinary folders there */
+static const char *const rnd_deep_names[] = { "a", "B", "Rock", "Live Set", "流行", "周杰倫", "我的 歌", "zz", "photos", "lists", "export", "Export", "music", "Music", "音乐", "音樂", "Instrument", "_player", "Android", "chiptune" };
+static void rnd_files(const char *d)
+{
+    char p[512];
+    for (int i = (int)rnd(4); i > 0; i--) { snprintf(p, sizeof p, "%s/%s%u%s", d, rnd(2) ? "歌" : "song ", rnd(1000), rnd_audio[rnd(7)]); FILE *f = fopen(p, "wb"); if (f) { fputs("x", f); fclose(f); } }
+    for (int i = (int)rnd(3); i > 0; i--) { snprintf(p, sizeof p, "%s/note%u%s", d, rnd(1000), rnd_other[rnd(5)]); FILE *f = fopen(p, "wb"); if (f) { fputs("x", f); fclose(f); } }
+}
+static void rnd_tree(const char *d, int depth, int maxd)
+{
+    rnd_files(d);
+    if (depth >= maxd) return;
+    for (int i = (int)rnd(4); i > 0; i--) {
+        char p[512];
+        snprintf(p, sizeof p, "%s/%s", d, rnd_deep_names[rnd(sizeof rnd_deep_names / sizeof *rnd_deep_names)]);   /* rnd_tree's folders are never at the top */
+        if (mkdir(p, 0777)) continue;                                          /* the name is taken already */
+        rnd_tree(p, depth + 1, maxd);
+    }
+}
+static bool oracle_audio(const char *n)
+{
+    const size_t l = strlen(n);
+    for (unsigned i = 0; i < sizeof rnd_audio / sizeof *rnd_audio; i++) { const size_t e = strlen(rnd_audio[i]); if (l > e && !strcasecmp(n + l - e, rnd_audio[i])) return true; }
+    return false;
+}
+typedef struct { char **v; int n, cap; } strs_t;
+static void strs_add(strs_t *s, const char *p) { if (s->n == s->cap) { s->cap = s->cap ? s->cap * 2 : 64; s->v = realloc(s->v, (size_t)s->cap * sizeof *s->v); } s->v[s->n++] = strdup(p); }
+static int strs_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+/* every audio file of d at depth <= PC_LIB_DEPTH (d itself at `depth`); dot names and _player are never read */
+static void oracle_walk(const char *d, int depth, strs_t *out)
+{
+    DIR *dd = opendir(d);
+    CHECK(dd != NULL);
+    struct dirent *e;
+    while ((e = readdir(dd))) {
+        if (e->d_name[0] == '.' || !strcasecmp(e->d_name, "_player")) continue;
+        char p[600];
+        snprintf(p, sizeof p, "%s/%s", d, e->d_name);
+        struct stat st;
+        CHECK(stat(p, &st) == 0);
+        if (S_ISDIR(st.st_mode)) { if (depth < PC_LIB_DEPTH) oracle_walk(p, depth + 1, out); }
+        else if (oracle_audio(e->d_name)) strs_add(out, p);
+    }
+    closedir(dd);
+}
+static void oracle_card(const char *card, strs_t *out)
+{
+    DIR *dd = opendir(card);
+    CHECK(dd != NULL);
+    struct dirent *e;
+    while ((e = readdir(dd))) {
+        const char *n = e->d_name;
+        if (n[0] == '.') continue;
+        char p[600];
+        snprintf(p, sizeof p, "%s/%s", card, n);
+        struct stat st;
+        CHECK(stat(p, &st) == 0);
+        if (!S_ISDIR(st.st_mode)) { if (oracle_audio(n)) strs_add(out, p); continue; }
+        bool skip = false;
+        for (unsigned i = 0; i < sizeof oracle_skip / sizeof *oracle_skip; i++) skip |= !strcasecmp(n, oracle_skip[i]);
+        if (skip) continue;
+        const bool flat = !strcasecmp(n, "export") || !strcasecmp(n, "music") || !strcmp(n, "音乐") || !strcmp(n, "音樂");
+        oracle_walk(p, flat ? 0 : 1, out);
+    }
+    closedir(dd);
+}
+static int src_rank_cmp(const char *a, const char *b)                          /* the root songs' places: the card ("") < export (any case) < the others by strcmp */
+{
+    if (strcmp(a, b) == 0) return 0;
+    if (!*a || !*b) return *a ? 1 : -1;
+    const bool ea = !strcasecmp(a, "export"), eb = !strcasecmp(b, "export");
+    return ea != eb ? (ea ? -1 : 1) : strcmp(a, b);
+}
+static void check_order(const pc_library_t *lib, const char *card)               /* root songs: place by place, by name in a place; siblings by name */
+{
+    const size_t cl = strlen(card);
+    char pa[256] = "", pb[256];
+    const char *fa = NULL;
+    for (int t = 0; t < lib->root_own; t++) {
+        const char *rel = pc_str(lib, lib->tracks[t].path);
+        CHECK(!strncmp(rel, card, cl) && rel[cl] == '/');
+        rel += cl + 1;
+        const char *sl = strchr(rel, '/');
+        snprintf(pb, sizeof pb, "%.*s", sl ? (int)(sl - rel) : 0, rel);
+        const char *fb = sl ? sl + 1 : rel;
+        CHECK(!strchr(fb, '/'));                                                    /* a root song lies in the card or directly in a flattened folder */
+        if (t) { const int c = src_rank_cmp(pa, pb); CHECK(c < 0 || (c == 0 && strcmp(fa, fb) < 0)); }
+        strcpy(pa, pb);
+        fa = fb;
+    }
+    for (int f = -1; f < lib->nfolders; f++) {
+        int prev = -1;
+        for (int c = pc_library_first_child(lib, f); c >= 0; prev = c, c = pc_library_next_sibling(lib, c, f))
+            if (prev >= 0) {
+                const int k = strcmp(pc_str(lib, lib->folders[prev].name), pc_str(lib, lib->folders[c].name));
+                CHECK(k < 0 || (k == 0 && f < 0 && strcmp(pc_str(lib, lib->folders[prev].path), pc_str(lib, lib->folders[c].path)) != 0));   /* same name: only at the top, from two places */
+            }
+    }
+}
+static void check_tree(const pc_library_t *lib)                                  /* structure beyond check_ranges */
+{
+    int own_sum = lib->root_own;
+    for (int f = 0; f < lib->nfolders; f++) {
+        const pc_folder_t *d = &lib->folders[f];
+        CHECK(d->nsub >= 1 && f + d->nsub <= lib->nfolders && d->count <= d->sub_count && d->sub_count > 0);
+        CHECK(d->parent < f && (d->parent < 0 || f < d->parent + lib->folders[d->parent].nsub));
+        int sum = d->count, k = 0;
+        for (int c = pc_library_first_child(lib, f); c >= 0; c = pc_library_next_sibling(lib, c, f), k++) { CHECK_EQ_INT(lib->folders[c].parent, f); sum += lib->folders[c].sub_count; }
+        CHECK_EQ_INT(k, d->nchild);
+        CHECK_EQ_INT(sum, d->sub_count);
+        const char *fp = pc_str(lib, d->path);
+        for (int t = d->first; t < d->first + d->sub_count; t++) { const char *tp = pc_str(lib, lib->tracks[t].path); CHECK(!strncmp(tp, fp, strlen(fp)) && tp[strlen(fp)] == '/'); }
+        own_sum += d->count;
+    }
+    CHECK_EQ_INT(own_sum, lib->n);
+    int top = lib->root_own;
+    for (int c = pc_library_first_child(lib, -1); c >= 0; c = pc_library_next_sibling(lib, c, -1)) { CHECK_EQ_INT(lib->folders[c].first, top); top += lib->folders[c].sub_count; }
+    CHECK_EQ_INT(top, lib->n);
+}
+static void test_scan_card_random(void)
+{
+    atexit(seed_report);
+    for (s_seed = 1; s_seed <= 200; s_seed++) {
+        s_in_random = true;
+        s_rnd = s_seed;
+        char r[64], p[512];
+        card_new(r);
+        rnd_files(r);                                                           /* songs directly on the card */
+        for (int i = (int)rnd(5); i > 0; i--) {                                 /* ordinary top folders */
+            snprintf(p, sizeof p, "%s/%s", r, rnd_names[rnd(sizeof rnd_names / sizeof *rnd_names)]);
+            if (!mkdir(p, 0777)) rnd_tree(p, 1, 1 + (int)rnd(5));
+        }
+        static const char *const exp_names[] = { "export", "Export", "EXPORT" }, *const mus_names[] = { "Music", "MUSIC", "music", "mUsIc" };
+        const char *flat[4] = { exp_names[rnd(3)], mus_names[rnd(4)], "音乐", "音樂" };   /* one spelling of each: a FAT card holds no more */
+        for (unsigned i = 0; i < 4; i++) {
+            if (rnd(3)) continue;
+            snprintf(p, sizeof p, "%s/%s", r, flat[i]);
+            if (!mkdir(p, 0777)) rnd_tree(p, 0, 1 + (int)rnd(5));
+        }
+        for (int i = (int)rnd(3); i > 0; i--) {                                 /* skipped folders with audio inside */
+            snprintf(p, sizeof p, "%s/%s", r, rnd_skip_made[rnd(sizeof rnd_skip_made / sizeof *rnd_skip_made)]);
+            if (!mkdir(p, 0777)) rnd_tree(p, 1, 1 + (int)rnd(3));
+        }
+        strs_t want = { 0 }, got = { 0 };
+        oracle_card(r, &want);
+        pc_library_t lib;
+        CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+        for (int t = 0; t < lib.n; t++) strs_add(&got, pc_str(&lib, lib.tracks[t].path));
+        if (want.n > 1) qsort(want.v, (size_t)want.n, sizeof *want.v, strs_cmp);
+        if (got.n > 1) qsort(got.v, (size_t)got.n, sizeof *got.v, strs_cmp);
+        for (int i = 1; i < got.n; i++) CHECK(strcmp(got.v[i - 1], got.v[i]) != 0);   /* no duplicates */
+        for (int i = 0; i < want.n && i < got.n; i++) CHECK_STR(got.v[i], want.v[i]);
+        CHECK_EQ_INT(got.n, want.n);
+        check_ranges(&lib);
+        check_tree(&lib);
+        check_order(&lib, r);
+        snprintf(p, sizeof p, "%s.bin", r);                                    /* the index takes it back (load checks the tree) */
+        CHECK_EQ_INT(pc_library_save(&lib, p), 0);
+        pc_library_t b;
+        CHECK_EQ_INT(pc_library_load(&b, p), 0);
+        CHECK_EQ_INT(b.n, lib.n);
+        pc_library_free(&b);
+        remove(p);
+        pc_library_free(&lib);
+        for (int i = 0; i < want.n; i++) free(want.v[i]);
+        for (int i = 0; i < got.n; i++) free(got.v[i]);
+        free(want.v); free(got.v);
+        card_rm(r);
+    }
+    s_in_random = false;
+}
+
+/* the skip and flatten names mean something only at the top: below it they are ordinary folders */
+static void test_scan_card_names_below_top(void)
+{
+    char r[64];
+    card_new(r);
+    dir(r, "Songs"); dir(r, "Songs/photos"); put(r, "Songs/photos/x.mp3"); dir(r, "Songs/export"); put(r, "Songs/export/y.mp3");
+    dir(r, "export"); dir(r, "export/lists"); put(r, "export/lists/x.mp3"); dir(r, "export/music"); put(r, "export/music/x.mp3");
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 4);
+    CHECK_EQ_INT(lib.root_own, 0);
+    CHECK_EQ_INT(lib.root_nchild, 3);                                          /* Songs, lists, music (export's children) */
+    char p[256];
+    static const char *const rel[] = { "Songs/photos/x.mp3", "Songs/export/y.mp3", "export/lists/x.mp3", "export/music/x.mp3" };
+    for (int i = 0; i < 4; i++) { snprintf(p, sizeof p, "%s/%s", r, rel[i]); CHECK(pc_library_find(&lib, p) >= 0); }
+    snprintf(p, sizeof p, "%s/Songs/photos", r); CHECK(pc_library_find_folder(&lib, p) >= 0);
+    snprintf(p, sizeof p, "%s/export/music", r); CHECK(pc_library_find_folder(&lib, p) >= 0);
+    check_ranges(&lib);
+    check_tree(&lib);
+    check_order(&lib, r);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* an unreadable flattened folder is left out, the rest of the card is still scanned */
+static void test_scan_card_unreadable_root(void)
+{
+    if (geteuid() == 0) { printf("skip test_scan_card_unreadable_root (root reads anything)\n"); return; }
+    char r[64], p[128];
+    card_new(r);
+    dir(r, "export"); put(r, "export/e.mp3");
+    dir(r, "Music"); put(r, "Music/m.mp3");
+    dir(r, "Songs"); put(r, "Songs/s.mp3");
+    snprintf(p, sizeof p, "%s/Music", r);
+    CHECK(chmod(p, 0) == 0);
+    pc_library_t lib;
+    const int rc = pc_library_scan_card(r, &lib, NULL, NULL);
+    CHECK(chmod(p, 0755) == 0);
+    CHECK_EQ_INT(rc, 0);
+    CHECK_EQ_INT(lib.n, 2);
+    path_is(&lib, lib.tracks[0].path, r, "export/e.mp3");
+    path_is(&lib, lib.tracks[1].path, r, "Songs/s.mp3");
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* PC_LIB_DEPTH below an ordinary top folder: the top folder is level 1 */
+static void test_scan_card_depth_ordinary(void)
+{
+    char r[64], rel[256] = "Songs";
+    card_new(r);
+    dir(r, "Songs");
+    put(r, "Songs/s.mp3");
+    for (int d = 2; d <= PC_LIB_DEPTH + 2; d++) {
+        char n[8]; snprintf(n, sizeof n, "/d%d", d);
+        strcat(rel, n);
+        dir(r, rel);
+        char f[300]; snprintf(f, sizeof f, "%s/s.mp3", rel);
+        put(r, f);
+    }
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.nfolders, PC_LIB_DEPTH);
+    CHECK_EQ_INT(lib.n, PC_LIB_DEPTH);
+    CHECK_EQ_INT(lib.folders[0].nsub, PC_LIB_DEPTH);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+/* a path of 512 bytes or more cannot be held: left out and counted */
+static void test_scan_card_long_path(void)
+{
+    char r[64], a[256], b[256], p[1024];
+    card_new(r);
+    memset(a, 'a', 200); a[200] = 0;
+    memset(b, 'b', 200); b[200] = 0;
+    dir(r, "Songs"); put(r, "Songs/ok.mp3");
+    snprintf(p, sizeof p, "%s/Songs/%s", r, a); CHECK(mkdir(p, 0777) == 0);
+    snprintf(p, sizeof p, "%s/Songs/%s/%s", r, a, b); CHECK(mkdir(p, 0777) == 0);
+    /* a song whose path is > 512 bytes, a song that fits, a too long file that is no song (not counted) */
+    for (int i = 0; i < 3; i++) {
+        if (i == 1) snprintf(p, sizeof p, "%s/Songs/%s/%s/x.mp3", r, a, b);
+        else snprintf(p, sizeof p, i ? "%s/Songs/%s/%s/%s.txt" : "%s/Songs/%s/%s/%s.mp3", r, a, b, b);
+        FILE *f = fopen(p, "wb"); CHECK(f != NULL); fputs("x", f); fclose(f);
+    }
+    pc_library_t lib;
+    CHECK_EQ_INT(pc_library_scan_card(r, &lib, NULL, NULL), 0);
+    CHECK_EQ_INT(lib.n, 2);
+    CHECK_EQ_INT(lib.skipped_long, 1);
+    pc_library_free(&lib);
+    card_rm(r);
+}
+
+static void test_find_roots_slash(void)
+{
+    char r[64], rs[80], want[128];
+    card_new(r);
+    dir(r, "Music");
+    snprintf(rs, sizeof rs, "%s/", r);
+    char roots[PC_LIB_ROOTS][PC_LIB_ROOT_LEN];
+    CHECK_EQ_INT(pc_library_find_roots(rs, roots, PC_LIB_ROOTS), 1);
+    snprintf(want, sizeof want, "%s/Music", r);
+    CHECK_STR(roots[0], want);
+    card_rm(r);
+}
+
 int main(void)
 {
+    RUN(test_root_names);
+    RUN(test_find_roots);
+    RUN(test_scan_card_single_root);
+    RUN(test_scan_card_merged);
+    RUN(test_scan_card_chinese);
+    RUN(test_scan_card_depth);
+    RUN(test_scan_card_empty_and_none);
+    RUN(test_skip_top);
+    RUN(test_scan_card_any_folder);
+    RUN(test_scan_card_music_deep);
+    RUN(test_scan_card_random);
+    RUN(test_scan_card_names_below_top);
+    RUN(test_scan_card_unreadable_root);
+    RUN(test_scan_card_depth_ordinary);
+    RUN(test_scan_card_long_path);
+    RUN(test_find_roots_slash);
     RUN(test_scan_experimental_blind);
     setup();
     RUN(test_scan_skips_player_dir);

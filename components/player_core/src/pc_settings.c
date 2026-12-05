@@ -8,6 +8,7 @@
 static const pc_setting_t S[] = {
     { "brightness", 10, 100, 60, false },      /* below 10 the screen looks dead */
     { "volume_max", 20, 100, 100, false },
+    { "vol_step", 1, 5, 1, false },            /* volume change per knob detent (pc_volume_step_size); read at each turn */
     { "haptic_on", 0, 1, 1, false },           /* the device's on/off switch (settings page); the strength and the length below are web-only */
     { "haptic_mv", 640, 1920, 1280, false },   /* 1920 mV is the driver's limit; off is haptic_on */
     { "haptic_ms", 0, 30, 8, false },
@@ -15,7 +16,7 @@ static const pc_setting_t S[] = {
     { "cover_smooth", 0, 1, 0, false },
     { "cast_q", 0, 2, PC_CAST_Q_DEFAULT, true },               /* applies when the broadcast (re)starts */
     { "bt_mode", 0, 4, 0, true },              /* 4 = Auracast listening */
-    { "hp_absvol", 0, 1, 1, false },           /* headphones: one volume through AVRCP absolute volume; the next connection takes it */
+    { "hp_absvol", 0, 1, 0, false },           /* headphones: one volume through AVRCP absolute volume (default off since 2026-12-05: the headset's own coarse table jumped); the next connection takes it */
     { "rg", 0, 2, 1, false },                  /* ReplayGain: 0 off, 1 track, 2 album (the track playing follows at once) */
     { "rg_untag", -12, 6, 0, false },          /* dB for files without a ReplayGain tag */
     { "toysfx", 0, 1, 1, false },              /* toy sound effects (sfx.h): 0 off, 1 on; the next sfx_play reads it */

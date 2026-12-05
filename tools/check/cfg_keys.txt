@@ -120,6 +120,7 @@ viz_zoom
 vocab_deck
 vocab_dir
 vocab_new
+vol_step
 volume
 volume_max
 volume_spk

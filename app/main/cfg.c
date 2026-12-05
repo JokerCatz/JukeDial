@@ -8,6 +8,7 @@
 #include "esp_timer.h"
 #include "ui/i18n.h"
 #include "pc/pc_rotate.h"
+#include "pc/pc_volume.h"
 #include "pc/pc_chipseq.h"
 #include "pc/pc_backend.h"
 #include "cpu_clock.h"
@@ -55,6 +56,7 @@ int cfg_setup_urls(char *buf, size_t n, const char *out[CFG_SETUP_URL_MAX])
 
 int cfg_rotation(void) { return pc_rotate_norm(cfg_int("rotate", 0)); }
 int cfg_brightness(void) { return cfg_int("brightness", 60); }
+int cfg_vol_step(void) { return pc_volume_step_size(cfg_int("vol_step", PC_VOL_STEP_DEFAULT)); }
 
 bool cfg_has(const char *key) { return pc_kv_get(g_cfg, g_cfg_n, key) != NULL; }
 

@@ -8,7 +8,7 @@
 
 | Path | What |
 |---|---|
-| `export/<album>/*.mp3 cover.jpg` | your music: only `export/` is scanned, one folder level (one folder = one album); MP3, FLAC, Ogg / Opus, M4A, WAV and tracker files; files of 2 GiB or more are skipped |
+| `export/<album>/*.mp3 cover.jpg` | your music: any folder on the card, and the card's top level, up to 8 levels deep; the contents of `export/`, `music/` (any case), `音乐/` and `音樂/` are shown at the top of the library; not scanned: `_player/`, `photos/`, `lists/`, `vocab/`, `chiptune/`, `fortune/`, `instrument/` and system folders (any case); MP3, FLAC, Ogg / Opus, M4A, WAV and tracker files; files of 2 GiB or more are skipped |
 | `lists/*.zip`, `vocab/*.zip` | flash-card lists made with `tools/gen/make_lists.py`, `tools/gen/make_vocab.py`, uploaded from the web tool |
 | `photos/*.jpg` | photo viewer |
 | `chiptune/<system>.zip` | chip music |

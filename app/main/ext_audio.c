@@ -178,7 +178,7 @@ void ext_audio_status(ext_audio_status_t *o)
 bool ext_audio_volume_step(int d)
 {
     if (!s_started || !s_alt) return false;                   /* only while the computer streams: otherwise the layer's volume role stays the computer's (HID volume keys) */
-    int v = pc_volume_step(audio_svc_volume_last(), d, cfg_int("volume_max", 100));
+    int v = pc_volume_step(audio_svc_volume_last(), d, cfg_int("volume_max", 100), cfg_vol_step());
     audio_svc_set_volume(v);
     printf("APP ext audio volume=%d\n", v);
     return true;

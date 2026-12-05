@@ -211,6 +211,7 @@ pc_test(test_voice pc_voice.c)
 pc_test(test_vmute pc_vmute.c pc_voice.c)
 target_link_libraries(test_vmute pthread)
 pc_test(test_lrc pc_lrc.c)
+pc_test(test_lyrics pc_lyrics.c pc_lrc.c pc_id3.c pc_rg.c pc_utf.c pc_io.c)
 include(FetchContent)
 if(POLICY CMP0169)
   cmake_policy(SET CMP0169 OLD)   # FetchContent_Populate: sources only, no cJSON CMake targets

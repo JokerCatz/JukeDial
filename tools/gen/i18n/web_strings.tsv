@@ -285,6 +285,9 @@ W_DEFAULT	繁體中文（預設）	繁体中文（默认）	繁體中文 (defaul
 W_VOLUME_LIMIT	音量上限	音量上限	Volume limit	translated	
 W_THE_KNOB_CANNOT_TURN_HIGHER_THAN_THIS_PROTEC	旋鈕最大只能轉到這裡（保護耳機；本機上不能改）	旋钮最大只能转到这里（保护耳机；本机上不能改）	The knob cannot turn higher than this (protects headphones; cannot be changed on the player)	translated	
 W_NO_LIMIT_DEFAULT	不限制（預設）	不限制（默认）	No limit (default)	translated	
+W_VOL_STEP	每格音量變化	每格音量变化	Volume change per step	translated	
+W_VOL_STEP_HINT	旋鈕轉一格（或按一下音量鍵）音量變多少（0–100）；藍牙耳機想細調用 1	旋钮转一格（或按一下音量键）音量变多少（0–100）；蓝牙耳机想细调用 1	How much the volume (0–100) changes for one knob detent (or one volume key press); 1 for fine control on Bluetooth headphones	translated	
+W_1_DEFAULT	1（預設）	1（默认）	1 (default)	translated	
 W_BLUETOOTH_MODE	藍牙模式	蓝牙模式	Bluetooth mode	translated	
 W_THE_PLAYER_REBOOTS_WHEN_YOU_SWITCH	切換時本機會重開機	切换时本机会重启	The player reboots when you switch	translated	
 W_SPEAKER_PHONE_PLAYER_3_5_MM	喇叭：手機 → 本機 3.5mm	扬声器：手机 → 本机 3.5mm	Speaker: phone → player 3.5 mm	translated	
@@ -292,7 +295,7 @@ W_HEADPHONES_PLAYER_BLUETOOTH_HEADPHONES	耳機：本機 → 藍牙耳機	耳机
 W_AURACAST_BROADCAST	Auracast 廣播	Auracast 广播	Auracast broadcast	translated	
 W_AURACAST_LISTEN_SOMEONE_ELSE_S_BROADCAST_PLA	Auracast 收聽：別人的廣播 → 本機	Auracast 收听：别人的广播 → 本机	Auracast listen: someone else's broadcast → player	translated	
 W_HEADPHONE_VOLUME_SYNC	耳機音量同步	耳机音量同步	Headphone volume sync	translated	
-W_WHEN_OFF_VOLUME_IS_SET_ON_THE_PLAYER_AGAIN_A	關閉後改回本機調音量，耳機按鍵只調耳機自己的音量（下次連線生效）	关闭后改回本机调音量，耳机按键只调耳机自己的音量（下次连接生效）	When off, volume is set on the player again and the headphone keys only change the headphones' own volume (takes effect at the next connection)	translated	
+W_WHEN_OFF_VOLUME_IS_SET_ON_THE_PLAYER_AGAIN_A	預設關。開啟後本機音量經耳機的絕對音量（AVRCP）同步，按耳機的音量級距走，有些耳機一格跳很多；關閉時在本機調音量，耳機按鍵只調耳機自己的音量（下次連線生效）	默认关。开启后本机音量经耳机的绝对音量（AVRCP）同步，按耳机的音量级距走，有些耳机一格跳很多；关闭时在本机调音量，耳机按键只调耳机自己的音量（下次连接生效）	Off by default. When on, the player's volume is synced through the headphones' absolute volume (AVRCP) and follows the headphones' own steps, which on some headphones are coarse; when off, volume is set on the player and the headphone keys only change the headphones' own volume (takes effect at the next connection)	translated	
 W_SAVED_TAKES_EFFECT_THE_NEXT_TIME_A_BROADCAST	已儲存，下次開始廣播時生效	已保存，下次开始广播时生效	Saved; takes effect the next time a broadcast starts	translated	
 W_BROADCAST_QUALITY	廣播品質	广播质量	Broadcast quality	translated	
 W_ONLY_USEFUL_FOR_AURACAST_BROADCAST	只在 Auracast 廣播時有用	只在 Auracast 广播时有用	Only useful for Auracast broadcast	translated	

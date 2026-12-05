@@ -164,7 +164,7 @@ static bool knob_hook(int32_t diff)
     if (!under_overlay && !keys_free && s_depth && s_stack[s_depth - 1].s->on_knob && s_stack[s_depth - 1].s->on_knob(d)) { s_page_in_ms = lv_tick_get(); return true; }
     if (!under_overlay && s_depth && ui_ring_knob_in(s_stack[s_depth - 1].root, d)) return true;   /* a ring with several pages: the knob turns its page (ui_ring.h) */
     if (!under_overlay && s_host->knob_default && s_host->knob_default(d)) return true;          /* the mode's own knob (the instrument's volume) */
-    int v = pc_volume_step(s_host->volume ? s_host->volume() : app_volume(), d, cfg_int("volume_max", 100));
+    int v = pc_volume_step(s_host->volume ? s_host->volume() : app_volume(), d, cfg_int("volume_max", 100), cfg_vol_step());
     app_set_volume(v);
     show_volume(v);
     if (ui_volume_hook) ui_volume_hook(v);
@@ -177,7 +177,7 @@ void ui_knob_inject(int detents) { knob_hook(detents); }
 /* F2: the FakePod blind layer (keys_svc, screen off): the knob's last branch only, one volume step by `d` detents, without waking the screen or drawing the arc */
 void ui_volume_step_dark(int d)
 {
-    const int v = pc_volume_step(s_host->volume ? s_host->volume() : app_volume(), d, cfg_int("volume_max", 100));
+    const int v = pc_volume_step(s_host->volume ? s_host->volume() : app_volume(), d, cfg_int("volume_max", 100), cfg_vol_step());
     app_set_volume(v);
     if (ui_volume_hook) ui_volume_hook(v);
 }

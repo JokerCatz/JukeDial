@@ -92,7 +92,7 @@ JukeDial 的優先順序很明確：**盡量多支援格式、盡量好的音質
 - 外接模式：USB 隨身碟、USB 音效卡、USB／BLE 按鍵
 
 ## TF 卡
-FAT32 或 exFAT，分割表要是 **MBR**（GPT 卡掛載不了），單檔小於 2 GiB。你的內容放最上層（例如 `export/<專輯>/`），播放器自己產生的東西都在 `_player/`（設定、索引、字型、循環錄音、記錄）。詳見[導覽第 12 章](docs/guide/zh-TW/12-card.md)。現成的卡片範本：`make card-zip`。開機畫面是 `_player/splash/<模式>.jpg` 或 `_player/splash.jpg`（360 × 360 JPEG）。
+FAT32 或 exFAT，分割表要是 **MBR**（GPT 卡掛載不了），單檔小於 2 GiB。你的內容放最上層（音樂放任何資料夾都行，`export/`、`music/`、`音乐/`、`音樂/` 的內容直接排在曲庫最上層），播放器自己產生的東西都在 `_player/`（設定、索引、字型、循環錄音、記錄）。詳見[導覽第 12 章](docs/guide/zh-TW/12-card.md)。現成的卡片範本：`make card-zip`。開機畫面是 `_player/splash/<模式>.jpg` 或 `_player/splash.jpg`（360 × 360 JPEG）。
 
 ## 快速上手
 1. 把音樂放進卡、插入，用 USB-C 供電。

@@ -92,7 +92,7 @@ JukeDial's priorities are explicit: **support as many formats as possible, the b
 - External mode: USB drive, USB sound card, USB / BLE keys
 
 ## TF card
-FAT32 or exFAT, with an **MBR** partition table (GPT cards do not mount), files under 2 GiB. Put your content at the top level (for example `export/<album>/`); everything the player makes lives in `_player/` (settings, index, fonts, loops, logs). See [guide chapter 12](docs/guide/en/12-card.md). A ready-made card template: `make card-zip`. The boot picture is `_player/splash/<mode>.jpg` or `_player/splash.jpg` (360 x 360 JPEG).
+FAT32 or exFAT, with an **MBR** partition table (GPT cards do not mount), files under 2 GiB. Music can be in any folder (the contents of `export/`, `music/`, `音乐/`, `音樂/` show at the top of the library); the other content folders (`photos/`, `lists/` ...) stay at the top level; everything the player makes lives in `_player/` (settings, index, fonts, loops, logs). See [guide chapter 12](docs/guide/en/12-card.md). A ready-made card template: `make card-zip`. The boot picture is `_player/splash/<mode>.jpg` or `_player/splash.jpg` (360 x 360 JPEG).
 
 ## Quick start
 1. Put music on the card, insert it, power with USB-C.

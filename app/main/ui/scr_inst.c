@@ -217,7 +217,7 @@ static bool set_step(int r, int d)
     switch (r) {
     case INST_ROW_MAP: cfg->map = (pc_map_t)pc_wrapi_step(cfg->map, d, PC_MAP_COUNT); inst_engine_set_map(cfg->map); break;
     case INST_ROW_CH: cfg->channel = pc_wrapi_step(cfg->channel + 1, d, 17) - 1; inst_engine_set_channel(cfg->channel); break;   /* all, 1..16 */
-    case INST_ROW_VOL: inst_ui_set_volume(ui_axis_step(cfg->volume, 0, 100, PC_VOL_PER_DETENT, d, ui_axis_from_tap())); set_refresh(); return true;   /* bounded */
+    case INST_ROW_VOL: inst_ui_set_volume(ui_axis_step(cfg->volume, 0, 100, cfg_vol_step(), d, ui_axis_from_tap())); set_refresh(); return true;   /* bounded */
     case INST_ROW_LAYER: cfg->layer = (pc_layer_t)pc_wrapi_step(cfg->layer, d, PC_LAYER_COUNT); inst_engine_set_layer(cfg->layer); break;
     case INST_ROW_FM: cfg->fm = pc_wrapi_step(cfg->fm, d, inst_fm_patch_count()); inst_fm_set_program_all(cfg->fm); break;   /* every channel: for playing without a controller */
     case INST_ROW_FX: inst_ui_fx(pc_wrapi_step(cfg->fx, d, PC_FX_COUNT)); break;

@@ -36,7 +36,7 @@ const ui_help_t HELP_SETTINGS = {
                "上面每個 QR 是一個網址：第一個是主要網址，其餘是備用（GitHub、Gitee）。主要網址打不開就掃下一個；網址清單在卡上 app.txt 的 setup_url，用空白隔開，最多 4 個\n\n"
                "隨身碟：插頭翻面插\n\n"
                "震動：本機只有開或關，強度與長度在網頁\n\n"
-               "網頁上還有：音量上限、ReplayGain、封面、相簿、廣播品質等細項，以及進階選項\n\n"
+               "網頁上還有：音量上限、每格音量、ReplayGain、封面、相簿、廣播品質等細項，以及進階選項\n\n"
                "有線最高取樣率：耳機孔輸出最高到這個值，更高要看 DAC 吃不吃得下；超過的曲目會降到這個值，下一首起生效\n\n"
                "取樣率測試：用耳朵找出你的 DAC 吃得下哪一級，結果會寫進有線最高取樣率\n\n"
                "重開機：點兩下，正在播的歌會在重開後接著播\n\n"
@@ -49,7 +49,7 @@ const ui_help_t HELP_SETTINGS = {
                "Each QR above is one address: the first is the main one, the others are mirrors (GitHub, Gitee). If the main one does not open, scan the next. The list is setup_url in app.txt on the card, split by spaces, up to 4\n\n"
                "USB drive: flip the plug\n\n"
                "Haptics: on or off here; the strength and the length are on the web page\n\n"
-               "More on the web page: the volume limit, ReplayGain, covers, the album wall, the cast quality and an advanced block\n\n"
+               "More on the web page: the volume limit, the volume change per step, ReplayGain, covers, the album wall, the cast quality and an advanced block\n\n"
                "Wired max rate: the headphone jack plays up to this rate, and higher values depend on what the DAC can take. A track above it is halved to it, from the next track on\n\n"
                "Rate test: finds by ear which tier your DAC takes, and writes the result into the wired max rate\n\n"
                "Reboot: tap twice, and the song that is playing carries on after the restart\n\n"
@@ -364,12 +364,12 @@ const ui_help_t HELP_CARD = {
                "卡上所有資料都會消失，無法復原；要留的檔案請先用電腦備份\n\n"
                "步驟：先看警告點「繼續」，再輸入確認碼，最後點兩下確認。任何一步按返回都不會格式化\n\n"
                "確認碼：上 上 下 下 左 右 左 右 B A。按錯一下就從頭來，30 秒沒按會回到警告\n\n"
-               "格式化時請勿拔卡，螢幕會一直亮著；完成後播放器會建好自己的資料夾，音樂放進 export 資料夾",
+               "格式化時請勿拔卡，螢幕會一直亮著；完成後播放器會建好自己的資料夾；音樂放在卡上任何資料夾都找得到（photos、lists、chiptune、instrument 這類內容資料夾不掃）",
     .body_en = "The player cannot read this card: it has GPT partitions or no file system. Formatting makes an MBR with one partition: FAT32 up to 32 GB, exFAT above, FAT16 for small cards up to 2 GB\n\n"
                "Everything on the card is erased and cannot be brought back; copy what you want to keep to a computer first\n\n"
                "Steps: read the warning and tap Continue, enter the code, then tap twice to confirm. Back at any step formats nothing\n\n"
                "The code: up up down down left right left right B A. One wrong tap starts it over; 30 seconds without a tap goes back to the warning\n\n"
-               "Do not pull the card while it formats; the screen stays on. Afterwards the player makes its own folders; music goes into the export folder",
+               "Do not pull the card while it formats; the screen stays on. Afterwards the player makes its own folders; music is found in any folder on the card (content folders such as photos, lists, chiptune, instrument are not scanned)",
 };
 
 /* the Games hub (games hub G0): how a game page works; the rules are each game's own help (games_help_entry, the last cell of the game's ring, G0b) */
@@ -498,7 +498,7 @@ const ui_help_t HELP_VIZ = {
                "鋼琴捲簾：最近 6 秒，右邊最新，上下是音高 C1 到 B7；每個聲部一種顏色（變化選「音高」改用音高上色）；沒有音高的聲部（噪音、取樣）畫在最上面的細條；亮點是新音的開始\n\n"
                "靜音與獨奏：在聲部列或鋼琴捲簾打開設定環，「聲部」格選一個聲部，「狀態」格依序換 開、靜音、獨奏。獨奏是只聽那一個聲部，換另一個獨奏會取消前一個；換曲就全部回到開。靜音只是不讓那個聲部進入解碼，音量與效果不受影響\n\n"
                "音高：NES、Game Boy、SN76489（VGM 的 PSG）、AY、PC Engine、VRC6 讀得出音名；FM 晶片（YM2612、YM2413）、SPC、FDS、N163、SCC 目前只有音量與新音；模組檔都有。聲像只有 SPC 和模組檔有\n\n"
-               "歌詞：讀歌曲旁邊同名的 .lrc 檔（song.mp3 配 song.lrc）。檔案必須是 UTF-8（可以有 BOM），GBK 和 Big5 不會轉換，會顯示「歌詞檔不是 UTF-8」。看得懂 [mm:ss.xx] 時間標籤（一行可以有好幾個）和 [offset:毫秒]，其他標籤（ti、ar 等）忽略。上限：檔案只讀前 64 KB、400 行、每行 160 位元組、全部文字 24 KB，超過的丟掉。變化選三行或五行；長句會換行，太長的在邊界截掉。快轉、暫停、換曲都會跟上；沒有檔就顯示「沒有歌詞」。只有曲庫裡的歌有歌詞",
+               "歌詞：讀歌曲旁邊同名的 .lrc 檔（song.mp3 配 song.lrc）；沒有 .lrc 時讀歌曲檔裡內嵌的歌詞（MP3、WAV、AIFF 的 USLT，FLAC、Ogg 的 LYRICS，M4A 的 ©lyr），兩者都有時 .lrc 優先。內嵌歌詞也要有時間標籤才能跟著走，純文字的會顯示「內嵌歌詞沒有時間標籤」；FLAC、Ogg、M4A 的內嵌歌詞不是 UTF-8 時顯示「內嵌歌詞不是 UTF-8」；MP3 的 USLT 若其實是 GBK／Big5 卻標成 Latin-1（舊軟體常見），會顯示成亂碼。.lrc 檔必須是 UTF-8（可以有 BOM），GBK 和 Big5 不會轉換，會顯示「歌詞檔不是 UTF-8」。看得懂 [mm:ss.xx] 時間標籤（一行可以有好幾個）和 [offset:毫秒]，其他標籤（ti、ar 等）忽略。上限：檔案只讀前 64 KB、400 行、每行 160 位元組、全部文字 24 KB，超過的丟掉。變化選三行或五行；長句會換行，太長的在邊界截掉。快轉、暫停、換曲都會跟上；兩者都沒有就顯示「沒有歌詞」。只有曲庫裡的歌有歌詞",
     .body_en = "Kinds: bars, ring, waveform, waterfall, phase; while a chip tune or tracker file (NSF, GB, VGM, SPC, MOD, XM...) plays there are also voices, voice rows and a piano roll; lyrics is the last one\n\n"
                "Tap the page to open the style ring: kind, variation, colour band, colouring, the kind's own cell, sensitivity; the square panel has a size cell too; the last cell is help. Turn changes the current cell, and the ring closes after 4 seconds without input\n\n"
                "Size (square panel): Zoomed enlarges the picture to 440 pixels; Original does not, so it is sharper and every frame saves one scaling step. It applies to bars, ring, waveform and the voice pictures; the waterfall and the phase picture are never enlarged\n\n"
@@ -506,7 +506,7 @@ const ui_help_t HELP_VIZ = {
                "Piano roll: the last 6 seconds, the newest at the right, pitch from C1 to B7; one colour per voice (the variation Pitch colours by pitch instead); voices without a pitch (noise, samples) are drawn in the thin strip at the top; a bright dot is the start of a note\n\n"
                "Mute and solo: open the style ring on the voice rows or the piano roll, pick a voice with the Voices cell and step its State cell through on, mute, solo. Solo hears only that voice, and soloing another voice ends the earlier solo; a track change puts every voice back on. Muting only keeps the voice out of the decoder, so the volume and the effects are not touched\n\n"
                "Pitch: NES, Game Boy, SN76489 (the PSG of a VGM), AY, PC Engine and VRC6 give note names; the FM chips (YM2612, YM2413), SPC, FDS, N163 and SCC give only the level and the new notes for now; tracker files give everything. Pan comes from SPC and tracker files only\n\n"
-               "Lyrics: the .lrc file with the song's name next to it is read (song.mp3 with song.lrc). It must be UTF-8 (a BOM is fine); GBK and Big5 are not converted and show \"Lyrics file is not UTF-8\". [mm:ss.xx] time tags (several per line) and [offset:ms] are understood, other tags (ti, ar...) are ignored. Limits: only the first 64 KB of the file, 400 lines, 160 bytes per line and 24 KB of text in all are read; the rest is dropped. The variation picks three or five lines; a long line wraps and is cut at the edge of its band if it is still too long. Seeking, pause and track changes are followed; with no file it says \"No lyrics\". Only songs of the library have lyrics",
+               "Lyrics: the .lrc file with the song's name next to it is read (song.mp3 with song.lrc); without one, the lyrics embedded in the song file are read (USLT in MP3, WAV and AIFF, LYRICS in FLAC and Ogg, ©lyr in M4A), and the .lrc wins when there are both. Embedded lyrics need time tags too to follow the song; plain text shows \"Embedded lyrics have no time tags\"; FLAC, Ogg and M4A lyrics that are not UTF-8 show \"Embedded lyrics are not UTF-8\"; an MP3 USLT that is really GBK or Big5 but marked Latin-1 (common with old tools) shows garbled. The .lrc must be UTF-8 (a BOM is fine); GBK and Big5 are not converted and show \"Lyrics file is not UTF-8\". [mm:ss.xx] time tags (several per line) and [offset:ms] are understood, other tags (ti, ar...) are ignored. Limits: only the first 64 KB of the file, 400 lines, 160 bytes per line and 24 KB of text in all are read; the rest is dropped. The variation picks three or five lines; a long line wraps and is cut at the edge of its band if it is still too long. Seeking, pause and track changes are followed; with neither it says \"No lyrics\". Only songs of the library have lyrics",
 };
 
 /* The nine-grid of invisible tap zones (FakePod's now-playing family, 2026-11-22; ui_ninegrid.c): the playing menu's last cell on the square panel */

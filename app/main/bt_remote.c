@@ -135,7 +135,7 @@ static void caps_done(bool answered, bool vol_change)
 {
     if (s_rv.st != PC_RV_ASKING) return;                 /* a late answer after the timeout */
     wait_stop();
-    bool en = cfg_int("hp_absvol", 1) != 0;
+    bool en = cfg_int("hp_absvol", 0) != 0;
     uint8_t abs;
     bool go = pc_rv_caps(&s_rv, vol_change, en, hs_vol(), now_ms(), &abs);   /* BTVOL: this headset's own value (the last value forwarded, an alarm ramp's step, once it is the output) */
     printf("APP bt hp avrc up feat=%lx absvol=%d tg=%x caps=%d vc=%d\n", (unsigned long)s_feat, go, (unsigned)s_tg_flag, answered, vol_change);

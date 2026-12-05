@@ -4,7 +4,7 @@
 #include "pc/pc_paths.h"
 #include "pc/pc_library.h"
 /* The MP3 library, owned by the LVGL task (read it only from LVGL context). */
-#define LIB_EXPORT PC_EXPORT_DIR
+#define LIB_CARD PC_SD                /* the library is the whole card (pc_library_scan_card) */
 #define LIB_INDEX PC_LIB_INDEX
 extern pc_library_t g_lib;
 void library_svc_load(void);          /* boot: index; a missing/damaged index with songs on the card starts a rescan */

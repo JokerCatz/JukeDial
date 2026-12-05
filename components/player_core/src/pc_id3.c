@@ -103,13 +103,12 @@ static void date_from(const char *s, pc_id3_t *out)
 }
 static void vorbis_comments(const uint8_t *b, uint32_t n, pc_id3_t *out)
 {
-    if (n < 8) return;
-    uint32_t p = 4 + le32(b);                        /* vendor string */
-    if (p + 4 > n) return;
+    if (n < 8 || le32(b) > n - 8) return;            /* vendor string (a length near 2^32 must not wrap 4 + length) */
+    uint32_t p = 4 + le32(b);
     uint32_t cnt = le32(b + p);
     p += 4;
     char v[256];
-    for (uint32_t i = 0; i < cnt && p + 4 <= n; i++) {
+    for (uint32_t i = 0; i < cnt && n - p >= 4; i++) {
         uint32_t l = le32(b + p);
         p += 4;
         if (l > n - p) break;
@@ -394,6 +393,117 @@ static int parse_aiff(const pc_reader_t *r, pc_id3_t *out)
     return 0;
 }
 
+/* RIFF / WAVE: a LIST chunk of type INFO (INAM, IART, IPRD, ICRD, ITRK / IPRT) and an "id3 " / "ID3 " chunk holding a whole ID3v2 tag,
+ * which wins field by field. Chunks are word aligned; a size running past the file ends the walk (a truncated id3 chunk is read as far as it goes). */
+typedef void (*chunk_fn)(const pc_reader_t *r, const uint8_t id[4], uint32_t body, uint32_t sz, void *u);
+static void chunk_walk(const pc_reader_t *r, bool le, uint32_t from, uint32_t to, chunk_fn fn, void *u)
+{
+    uint8_t c[8];
+    uint64_t o = from;
+    for (int k = 0; k < 128 && o + 8 <= to; k++) {
+        if (r->read(r->u, (uint32_t)o, c, 8) != 8) break;
+        uint32_t sz = le ? le32(c + 4) : be32(c + 4), body = (uint32_t)o + 8;
+        if (sz > to - body) {                                /* past the end: the rest of the file, then stop */
+            fn(r, c, body, to - body, u);
+            break;
+        }
+        fn(r, c, body, sz, u);
+        o = (uint64_t)body + sz + (sz & 1);
+    }
+}
+static bool utf8_valid(const uint8_t *s, uint32_t n)
+{
+    for (uint32_t i = 0; i < n;) {
+        uint8_t b = s[i];
+        uint32_t k = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 && b >= 0xC2 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 && b <= 0xF4 ? 4 : 0;
+        if (!k || i + k > n) return false;
+        for (uint32_t j = 1; j < k; j++) if ((s[i + j] & 0xC0) != 0x80) return false;
+        i += k;
+    }
+    return true;
+}
+static void info_item(const pc_reader_t *r, const uint8_t id[4], uint32_t body, uint32_t sz, void *u)
+{
+    pc_id3_t *out = u;
+    uint8_t v[128];                                          /* the scan task's stack: as the AIFF chunks */
+    uint32_t m = sz < sizeof v - 1 ? sz : (uint32_t)sizeof v - 1;
+    if (!m || r->read(r->u, body, v, m) != (int)m) return;
+    uint32_t n = 0;
+    while (n < m && v[n]) n++;
+    if (n == m && m < sz) {                                  /* clipped: drop a UTF-8 character cut in two, so the rest still reads as UTF-8 */
+        uint32_t j = n;
+        while (j > 0 && n - j < 3 && (v[j - 1] & 0xC0) == 0x80) j--;
+        if (j > 0 && v[j - 1] >= 0xC0) {
+            uint32_t need = v[j - 1] >= 0xF0 ? 4 : v[j - 1] >= 0xE0 ? 3 : 2;
+            if (n - (j - 1) < need) n = j - 1;
+        }
+    }
+    while (n && v[n - 1] == ' ') n--;
+    if (!n) return;
+    char l1[sizeof v * 2];
+    const char *s = (const char *)v;
+    v[n] = 0;
+    if (!utf8_valid(v, n)) {                                 /* an old Windows tool: a code page, read as Latin-1 */
+        pc_latin1_to_utf8(v, n, l1, sizeof l1);
+        s = l1;
+    }
+    if (!memcmp(id, "INAM", 4) && !out->title[0]) pc_utf8_copy(out->title, sizeof out->title, s);
+    else if (!memcmp(id, "IART", 4) && !out->artist[0]) pc_utf8_copy(out->artist, sizeof out->artist, s);
+    else if (!memcmp(id, "IPRD", 4) && !out->album[0]) pc_utf8_copy(out->album, sizeof out->album, s);
+    else if (!memcmp(id, "ICOP", 4) && !out->copyright[0]) pc_utf8_copy(out->copyright, sizeof out->copyright, s);
+    else if (!memcmp(id, "ICRD", 4) && !out->date) date_from(s, out);
+    else if ((!memcmp(id, "ITRK", 4) || !memcmp(id, "IPRT", 4)) && !out->track) out->track = (uint16_t)atoi(s);
+}
+typedef struct { pc_id3_t *out; uint32_t id3_at, id3_len; bool le; } riff_t;
+static void riff_chunk(const pc_reader_t *r, const uint8_t id[4], uint32_t body, uint32_t sz, void *u)
+{
+    riff_t *w = u;
+    uint8_t t[4];
+    if ((!memcmp(id, "id3 ", 4) || !memcmp(id, "ID3 ", 4)) && !w->id3_len && sz > 10) { w->id3_at = body; w->id3_len = sz; }
+    else if (w->out && !memcmp(id, "LIST", 4) && sz >= 4 && r->read(r->u, body, t, 4) == 4 && !memcmp(t, "INFO", 4))
+        chunk_walk(r, w->le, body + 4, body + sz, info_item, w->out);
+}
+/* the file's RIFF / AIFF id3 chunk; false when it is not one of them or has none */
+static bool id3_chunk(const pc_reader_t *r, riff_t *w)
+{
+    uint8_t h[12];
+    if (r->size < 12 || r->read(r->u, 0, h, 12) != 12) return false;
+    if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4)) w->le = true;
+    else if (!memcmp(h, "FORM", 4) && (!memcmp(h + 8, "AIFF", 4) || !memcmp(h + 8, "AIFC", 4))) w->le = false;
+    else return false;
+    chunk_walk(r, w->le, 12, r->size, riff_chunk, w);
+    return true;
+}
+bool pc_id3_chunk(const pc_reader_t *r, uint32_t *off, uint32_t *len)
+{
+    riff_t w = { 0 };
+    if (!id3_chunk(r, &w) || !w.id3_len) return false;
+    *off = w.id3_at;
+    *len = w.id3_len;
+    return true;
+}
+static int parse_wav(const pc_reader_t *r, pc_id3_t *out)
+{
+    riff_t w = { .out = out };
+    id3_chunk(r, &w);
+    if (!w.id3_len) return 0;
+    window_t win = { r, w.id3_at };
+    pc_reader_t sub = { .read = window_read, .size = w.id3_len, .u = &win };
+    pc_id3_t t;
+    if (parse_main(&sub, &t, 1) < 0) return 0;
+    if (t.apic_len) t.apic_off += w.id3_at;                 /* a file offset, for the cover */
+    t.audio_off = 0;
+    if (!t.title[0]) memcpy(t.title, out->title, sizeof t.title);        /* INFO fills what the ID3 tag lacks */
+    if (!t.artist[0]) memcpy(t.artist, out->artist, sizeof t.artist);
+    if (!t.album[0]) memcpy(t.album, out->album, sizeof t.album);
+    if (!t.copyright[0]) memcpy(t.copyright, out->copyright, sizeof t.copyright);
+    if (!t.date) t.date = out->date;
+    if (!t.track) t.track = out->track;
+    pc_id3_free(out);
+    *out = t;
+    return 0;
+}
+
 static int parse_main(const pc_reader_t *r, pc_id3_t *out, int depth)
 {
     memset(out, 0, sizeof *out);
@@ -403,6 +513,7 @@ static int parse_main(const pc_reader_t *r, pc_id3_t *out, int depth)
     if (got < 0) return -1;
     if (got >= 4 && !memcmp(h, "fLaC", 4)) return parse_flac(r, out);
     if (got >= 4 && !memcmp(h, "FORM", 4)) return depth ? 0 : parse_aiff(r, out);
+    if (got >= 4 && !memcmp(h, "RIFF", 4)) return depth ? 0 : parse_wav(r, out);
     if (got >= 4 && !memcmp(h, "OggS", 4)) return parse_ogg(r, out);
     if (got >= 8 && !memcmp(h + 4, "ftyp", 4)) return parse_mp4(r, out);
     if ((got < 3 || memcmp(h, "ID3", 3)) && parse_module(r, out)) return 0;
@@ -421,7 +532,9 @@ static int parse_main(const pc_reader_t *r, pc_id3_t *out, int depth)
     if (h[5] & 0x40) {                               /* extended header */
         uint8_t e[4];
         if (r->read(r->u, pos, e, 4) != 4) return 0;
-        pos += ver == 4 ? syncsafe(e) : 4 + be32(e);
+        uint64_t x = ver == 4 ? syncsafe(e) : 4 + (uint64_t)be32(e);
+        if (x > end - pos) return 0;                 /* a size past the tag (a 32-bit 4 + size wrapped) */
+        pos += (uint32_t)x;
     }
     char tyer[8] = "", tdat[8] = "", tdrc[16] = "", trck[16] = "";
     uint8_t *buf = malloc(TEXT_MAX);

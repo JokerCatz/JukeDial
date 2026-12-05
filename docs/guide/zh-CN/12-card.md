@@ -8,7 +8,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `export/<专辑>/*.mp3 cover.jpg` | 你的音乐：只扫描 `export/`，一层文件夹（一个文件夹＝一张专辑）；支持 MP3、FLAC、Ogg／Opus、M4A、WAV 和模块音乐；2 GiB 以上的文件会跳过 |
+| `export/<专辑>/*.mp3 cover.jpg` | 你的音乐：卡上任何文件夹（含最上层）都扫，最多 8 层；`export/`、`music/`（大小写不限）、`音乐/`、`音樂/` 的内容直接排在曲库最上层；不扫 `_player/`、`photos/`、`lists/`、`vocab/`、`chiptune/`、`fortune/`、`instrument/` 和系统文件夹（大小写不限）；支持 MP3、FLAC、Ogg／Opus、M4A、WAV 和模块音乐；2 GiB 以上的文件会跳过 |
 | `lists/*.zip`、`vocab/*.zip` | 单词卡列表，用 `tools/gen/make_lists.py`、`tools/gen/make_vocab.py` 制作，由网页工具上传 |
 | `photos/*.jpg` | 照片 |
 | `chiptune/<系统>.zip` | 芯片音乐 |

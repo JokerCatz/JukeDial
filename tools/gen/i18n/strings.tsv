@@ -348,7 +348,7 @@ S_MORE_CHIP_COLOURS	其他晶片音色	其他芯片音色	More chip colours	tran
 S_MOVES	步	步	Moves	translated	
 S_MOVES_2	步	步	moves	translated	
 S_MOVES_D	步數 %d	步数 %d	Moves %d	translated	
-S_MUSIC_GOES_INTO_THE_EXPORT_FOLDER	音樂放進 export 資料夾	音乐放进 export 文件夹	Music goes into the export folder	translated	
+S_MUSIC_CAN_BE_IN_ANY_FOLDER	音樂可放任何資料夾	音乐可放任何文件夹	Music can be in any folder	translated	
 S_MUTE	靜音	静音	Mute	translated	
 S_NAMES	名稱	名称	Names	translated	
 S_NEEDS_AT_LEAST_4_SONGS_WITH_DIFFERENT	曲庫要有至少 4 首標題不同的歌	曲库中至少要有 4 首标题不同的歌	Needs at least 4 songs with different titles	translated	
@@ -900,6 +900,8 @@ S_STATE	狀態	状态	State	translated
 S_SOLO_VOICE	獨奏	独奏	Solo	translated	
 S_NO_LYRICS	沒有歌詞	没有歌词	No lyrics	translated	
 S_LYRICS_NOT_UTF8	歌詞檔不是 UTF-8	歌词文件不是 UTF-8	Lyrics file is not UTF-8	translated	
+S_LYRICS_UNTIMED	內嵌歌詞沒有時間標籤	内嵌歌词没有时间标签	Embedded lyrics have no time tags	translated	
+S_LYRICS_EMB_NOT_UTF8	內嵌歌詞不是 UTF-8	内嵌歌词不是 UTF-8	Embedded lyrics are not UTF-8	translated	
 S_REFUSE_VGM_CHIPS	此檔需要尚未模擬的晶片：%s	此文件需要尚未模拟的芯片：%s	This file needs chips that are not emulated: %s	translated	
 S_REFUSE_OPL_MODULE	此曲使用 AdLib（OPL）音色，無法播放	此曲使用 AdLib（OPL）音色，无法播放	This module uses AdLib (OPL) instruments and cannot be played	translated	
 S_REFUSE_AIFF_CODEC	不支援此 AIFF 壓縮格式（%s）	不支持此 AIFF 压缩格式（%s）	This AIFF compression (%s) is not supported	translated	

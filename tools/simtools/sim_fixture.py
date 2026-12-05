@@ -117,7 +117,7 @@ def build_index(songs):
             newest = max(newest, date)
         n = len(tracks) - first                  # flat tree: no sub-folders, a child of the music root
         folders.append(struct.pack("<IIiiiiii", name, fpath, first, n, n, -1, 1, 0))
-    hdr = b"JCLB" + struct.pack("<IIIIIII", 7, len(tracks), len(folders), len(pool), newest, 0, len(folders))   # v7: + the root's own songs (0) and sub-folders
+    hdr = b"JCLB" + struct.pack("<IIIIIII", 8, len(tracks), len(folders), len(pool), newest, 0, len(folders))   # v8 (v7 layout; the whole card is scanned): + the root's own songs (0) and sub-folders
     return hdr + b"".join(tracks) + b"".join(folders) + bytes(pool) + b"BLCJ"
 
 
@@ -188,7 +188,7 @@ def main():
     with open(os.path.join(out, "_player", "index", "library.bin"), "wb") as f:
         f.write(build_index(songs))
     with open(os.path.join(out, "_player", "config", "app.txt"), "w", encoding="utf-8") as f:
-        f.write(f"volume={VOLUME}\nlang=0\n")   # i18n B: a cfg without "lang" is a first boot (the language picker)
+        f.write(f"volume={VOLUME}\nlang=0\nvol_step=2\n")   # i18n B: a cfg without "lang" is a first boot (the language picker); volstep: the older pieces were written for 2 per detent (sim/tests/49_volstep.sh unsets it for the default 1)
     os.makedirs(os.path.join(out, "_player", "themes"))     # THEME: a test theme on the card (sim/test.sh THEME)
     with open(os.path.join(out, "_player", "themes", "sunrise.txt"), "w", encoding="utf-8", newline="\n") as f: f.write(SUNRISE_THEME)
     os.makedirs(os.path.join(out, "_player", "config", "sound"))

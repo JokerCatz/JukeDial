@@ -18,6 +18,7 @@
 #include "now_menu.h"
 #include "pc/pc_lowmem.h"
 #include "pc/pc_lrc.h"
+#include "pc/pc_lyrics.h"
 #include "pc/pc_vmute.h"
 #include "pc/pc_vizdraw.h"
 #include "player_ctl.h"
@@ -204,8 +205,11 @@ static void lyrics_view(int side)
     if (side && !s_lyr && s_root) s_lyr = ui_lyrics(s_root, side);
 }
 
-/* the lyrics of the track playing now: the .lrc next to the audio file (library songs only), parsed once per track; the file is read here, in the LVGL task
- * (at most 64 KB, one SD read when the lyrics kind is on screen and the track changed) */
+/* the lyrics of the track playing now: the .lrc next to the audio file (library songs only), else the lyrics embedded in the audio file (ID3 USLT, Vorbis
+ * LYRICS, MP4 \251lyr: pc_lyrics.h), parsed once per track; read here, in the LVGL task (at most 64 KB of text through one PSRAM buffer, read when the lyrics kind
+ * is on screen and the track changed; never during the library scan) */
+#define LRC_UNTIMED 1                    /* s_lrc_err: embedded lyrics without time tags (pc_lrc's own codes are 0 and below) */
+#define LRC_EMB_ENCODING 2               /* s_lrc_err: embedded lyrics that are not UTF-8 */
 static void lyrics_load(const char *audio)
 {
     snprintf(s_lrc_for, sizeof s_lrc_for, "%s", audio);
@@ -216,11 +220,16 @@ static void lyrics_load(const char *audio)
     if (!audio[0] || !pc_lrc_path(audio, path, sizeof s_lrc_file)) return;
     FILE *f = fopen(path, "rb");
     if (!f) { size_t n = strlen(path); if (n > 4) { memcpy(path + n - 4, ".LRC", 4); f = fopen(path, "rb"); } }   /* the card's names are case-insensitive on FAT but the simulator's are not */
+    const bool lrc = f != NULL;
+    if (!f) f = fopen(audio, "rb");      /* no .lrc: the song's own tags */
     if (!f) return;
     char *buf = heap_caps_malloc(PC_LRC_MAX_FILE, MALLOC_CAP_SPIRAM);
     if (buf) {
-        const size_t n = fread(buf, 1, PC_LRC_MAX_FILE, f);
-        s_lrc_err = pc_lrc_parse(&s_lrc, buf, n);
+        pc_reader_t r;
+        const size_t n = lrc ? fread(buf, 1, PC_LRC_MAX_FILE, f) : pc_reader_file(&r, f) ? 0 : pc_lyrics_embedded(&r, buf, PC_LRC_MAX_FILE);
+        if (n) s_lrc_err = pc_lrc_parse(&s_lrc, buf, n);
+        if (!lrc && s_lrc_err == PC_LRC_E_EMPTY) s_lrc_err = LRC_UNTIMED;
+        if (!lrc && s_lrc_err == PC_LRC_E_ENCODING) s_lrc_err = LRC_EMB_ENCODING;
         heap_caps_free(buf);
     }
     fclose(f);
@@ -260,7 +269,7 @@ static void lyrics_tick(void)
     if (strcmp(audio, s_lrc_for)) lyrics_load(audio);
     if (!s_lyr) return;
     if (s_lrc_err != PC_LRC_OK) {
-        if (s_lrc_idx != -3) { ui_lyrics_note(s_lyr, s_lrc_err == PC_LRC_E_ENCODING ? T(S_LYRICS_NOT_UTF8) : T(S_NO_LYRICS)); s_lrc_idx = -3; }
+        if (s_lrc_idx != -3) { ui_lyrics_note(s_lyr, s_lrc_err == PC_LRC_E_ENCODING ? T(S_LYRICS_NOT_UTF8) : s_lrc_err == LRC_UNTIMED ? T(S_LYRICS_UNTIMED) : s_lrc_err == LRC_EMB_ENCODING ? T(S_LYRICS_EMB_NOT_UTF8) : T(S_NO_LYRICS)); s_lrc_idx = -3; }
         return;
     }
     aud_status_t st;
@@ -696,7 +705,7 @@ static void tick(lv_timer_t *t)
 /* ---- the square panel's nine-grid (ui_ninegrid.c): its sets and 下一頁 use the page's own state and setters; nothing new in the picture code ---- */
 /* the kind that was on before 下一頁 switched to the lyrics (given back when the page leaves them) is cfg viz_back, stored +1 (0 = none): a reboot on the lyrics page keeps it */
 static void ng_back_set(int v) { if (cfg_int("viz_back", 0) != v) cfg_set_int("viz_back", v); }
-static bool lyrics_ok(void)                            /* the playing track has a readable .lrc */
+static bool lyrics_ok(void)                            /* the playing track has timed lyrics (.lrc or embedded) */
 {
     const now_ops_t *o = player_ctl_now();
     if (o && o->src == NOW_SRC_BT) return bt_meta_lyrics()->n >= 2;   /* a second title for the same song: the phone sends lyrics */
