@@ -23,7 +23,7 @@
 #include "lvgl.h"
 #include "pc/pc_volume.h"
 
-static EXT_RAM_BSS_ATTR volatile uint8_t s_out;         /* pc_vout_t; 0 = PC_VOUT_WIRED; PC_VOUT_SPEAKER = the jack while the device is in speaker / Auracast-listening mode */
+static EXT_RAM_BSS_ATTR volatile uint8_t s_out;         /* pc_vout_t; 0 = PC_VOUT_WIRED; PC_VOUT_SPEAKER = the jack while the device is in speaker / Auracast-listening mode; PC_VOUT_USB = the USB DAC (out_pick.c) */
 static EXT_RAM_BSS_ATTR uint8_t s_bda[6];               /* the headset, while s_out is PC_VOUT_BT */
 static EXT_RAM_BSS_ATTR lv_timer_t *s_rel;              /* the wait of step 3 */
 static EXT_RAM_BSS_ATTR uint32_t s_mark;
@@ -33,6 +33,7 @@ pc_vout_t vol_out_current(void) { return (pc_vout_t)s_out; }
 bool vol_out_is_bt(void) { return s_out == PC_VOUT_BT; }
 int vol_out_wired(void) { return pc_volsel_wired(cfg_int("volume", -1), vmax()); }
 int vol_out_spk(void) { return pc_volsel_spk(cfg_int("volume_spk", -1), vmax()); }
+int vol_out_usb(void) { return pc_volsel_usb(cfg_int("volume_usb", -1), vmax()); }
 /* What the jack is: decided by the MODE, not by a phone stream (the owner sets the volume in speaker mode before the phone plays). Speaker mode (1) and Auracast listening (4: a broadcast is received and
  * played on the jack, also with a source volume in front of ours, and its own unknown level) share the stored speaker value; every other mode (off, headphones, broadcast) is the wired jack. */
 static pc_vout_t jack_kind(void) { const bt_mode_t m = bt_svc_mode(); return m == BT_MODE_SPEAKER || m == BT_MODE_LISTEN ? PC_VOUT_SPEAKER : PC_VOUT_WIRED; }
@@ -49,6 +50,13 @@ int vol_out_set_spk(int v)
 {
     v = pc_volsel_clamp(v, vmax());
     cfg_set_int("volume_spk", v);
+    return v;
+}
+
+int vol_out_set_usb(int v)
+{
+    v = pc_volsel_clamp(v, vmax());
+    cfg_set_int("volume_usb", v);
     return v;
 }
 
@@ -72,21 +80,23 @@ void vol_out_forget(const uint8_t bda[6])
 
 bool vol_out_limit(int max)
 {
-    const int w = pc_volsel_wired(cfg_int("volume", -1), 100), sp = pc_volsel_spk(cfg_int("volume_spk", -1), 100);
+    const int w = pc_volsel_wired(cfg_int("volume", -1), 100), sp = pc_volsel_spk(cfg_int("volume_spk", -1), 100), u = pc_volsel_usb(cfg_int("volume_usb", -1), 100);
     if (w > max) cfg_set_int("volume", max);
     if (sp > max) cfg_set_int("volume_spk", max);
-    if (!vol_out_is_bt()) return (s_out == PC_VOUT_SPEAKER ? sp : w) > max;
+    if (u > max) cfg_set_int("volume_usb", max);
+    if (!vol_out_is_bt()) return (s_out == PC_VOUT_SPEAKER ? sp : s_out == PC_VOUT_USB ? u : w) > max;
     const bool above = pc_volsel_bt(cfg_str("bt_vols", ""), s_bda, 100) > max;
     if (above) vol_out_set_headset(s_bda, max);          /* the other headsets' values are clamped when they are read */
     return above;
 }
 
 /* cfg.h: the CURRENT output's volume (the knob, the keys, quick settings, the web tool, an alarm's ramp) */
-int app_volume(void) { return vol_out_is_bt() ? vol_out_headset(s_bda) : s_out == PC_VOUT_SPEAKER ? vol_out_spk() : vol_out_wired(); }
+int app_volume(void) { return vol_out_is_bt() ? vol_out_headset(s_bda) : s_out == PC_VOUT_SPEAKER ? vol_out_spk() : s_out == PC_VOUT_USB ? vol_out_usb() : vol_out_wired(); }
 void app_set_volume(int v)
 {
     if (vol_out_is_bt()) vol_out_set_headset(s_bda, v);
     else if (s_out == PC_VOUT_SPEAKER) vol_out_set_spk(v);
+    else if (s_out == PC_VOUT_USB) vol_out_set_usb(v);
     else vol_out_set_wired(v);
 }
 
@@ -99,7 +109,7 @@ static void rel_cb(lv_timer_t *t)
     printf("APP vol switch released value=%d\n", audio_svc_volume_last());
 }
 
-void vol_out_switch(pc_vout_t out, const uint8_t bda[6], aud_sink_fn fn)
+void vol_out_switch(pc_vout_t out, const uint8_t bda[6], aud_sink_fn fn, const pc_dac_caps_t *rates)
 {
     static const uint8_t none[6];
     if (out == PC_VOUT_BT && !bda) bda = none;
@@ -111,7 +121,7 @@ void vol_out_switch(pc_vout_t out, const uint8_t bda[6], aud_sink_fn fn)
         list_get(l);
         if (pc_volsel_bt_touch(l, sizeof l, bda)) cfg_set_str("bt_vols", l);
     }
-    const int new_full = out == PC_VOUT_BT ? vol_out_headset(bda) : out == PC_VOUT_SPEAKER ? vol_out_spk() : vol_out_wired();
+    const int new_full = out == PC_VOUT_BT ? vol_out_headset(bda) : out == PC_VOUT_SPEAKER ? vol_out_spk() : out == PC_VOUT_USB ? vol_out_usb() : vol_out_wired();
     const int next = pc_volsel_next(req, old_full, new_full);
     const int across = pc_volsel_across(applied, next);
     const bool raise = next > across;
@@ -121,7 +131,7 @@ void vol_out_switch(pc_vout_t out, const uint8_t bda[6], aud_sink_fn fn)
     s_out = (uint8_t)out;
     if (raise) audio_svc_volume_hold(across);            /* step 3: nothing above what plays now until a block has the new sink */
     else if (across != applied || across != req) audio_svc_set_volume(across);   /* step 2: down first */
-    audio_svc_set_sink(fn);
+    audio_svc_set_sink(fn, rates);
     if (raise) audio_svc_set_volume(next);               /* kept by the hold; the release applies it (or a newer request) */
     if (audio_svc_volume_held()) {
         s_mark = audio_svc_block_mark();
@@ -136,7 +146,7 @@ void vol_out_switch(pc_vout_t out, const uint8_t bda[6], aud_sink_fn fn)
 void vol_out_mode_changed(void)
 {
     const pc_vout_t j = jack_kind();
-    if ((s_out == PC_VOUT_WIRED || s_out == PC_VOUT_SPEAKER) && s_out != j) vol_out_switch(j, NULL, NULL);
+    if ((s_out == PC_VOUT_WIRED || s_out == PC_VOUT_SPEAKER) && s_out != j) vol_out_switch(j, NULL, NULL, NULL);
 }
 
 void vol_out_print(void)

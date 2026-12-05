@@ -533,7 +533,7 @@ static void on_event(const aud_event_t *e)
             static char m[96];   /* the round glass keeps the pointer while its message page is up */
             char kh[16];
             snprintf(kh, sizeof kh, "%lu.%02lu", (unsigned long)(low / 1000), (unsigned long)(low % 1000 / 10));
-            snprintf(m, sizeof m, audio_svc_low_is_hard() ? T(S_DAC_RATE_HARD) /* above the wired refusal limit (%s kHz) */ : T(S_DAC_RATE_LOW) /* this sample rate (%s kHz) is not supported by the wired output */, kh);
+            snprintf(m, sizeof m, audio_svc_low_is_hard() ? T(S_DAC_RATE_HARD) /* above the wired refusal limit (%s kHz) */ : audio_svc_low_is_usb() ? T(S_USB_DAC_RATE_LOW) /* this sample rate (%s kHz) is not supported by the USB DAC */ : T(S_DAC_RATE_LOW) /* this sample rate (%s kHz) is not supported by the wired output */, kh);
             printf("APP skip reason=rate_low rate=%lu\n", (unsigned long)low);
             ui_push_message(m);
         }

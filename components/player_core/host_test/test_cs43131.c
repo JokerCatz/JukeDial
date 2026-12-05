@@ -13,6 +13,12 @@ typedef struct {
     uint8_t pllstart, sysclk, hpf, pllmode, classh, err2;
     bool dead_after_stop, reset_now;
     int resets, fail_at, nwr;   /* fail_at: the n-th write (1-based) fails; 0 = never */
+    uint8_t hpload, int4, mask4, dc1, dc2;   /* HPLOAD: HP_LOAD_1, INT_STATUS_4 (sticky), INT_MASK_4, HP_DC_STAT_1/2 */
+    uint16_t load[2];                        /* the DC load of the left / right channel in 1/8 ohm the model reports; 0 = nothing plugged (UNPLUG) */
+    uint8_t load_fail;                       /* a fail bit the DC start sets instead of DC_INT (0x80 no DC, 0x10 out of range); 0 = none */
+    bool load_dead;                          /* the measurement block never answers (no interrupt bit) */
+    bool load_while_hp_up;                   /* HPLOAD_EN set while PDN_HP = 0: refused by the driver */
+    uint8_t detctl;                          /* HP_DETECT_CTL (bit 5 the polarity, bits 2:0 the debounce) */
 } chip_t;
 
 static int cw(void *ctx, uint32_t r, uint8_t v)
@@ -39,6 +45,21 @@ static int cw(void *ctx, uint32_t r, uint8_t v)
         if ((v & 3) == 1 && !(c->pllstart && !c->pll_dead)) c->src_to_dead_pll = true;
         c->sysclk = v; break;
     case 0x080000: if (!(c->pdn & 0x10)) c->bad_hp_out_write = true; c->hp_out = v; break;
+    case 0x0F0013: c->mask4 = v; break;
+    case 0x0D0000: c->detctl = v; break;
+    case 0x0E0000:
+        if ((v & 0x80) && !(c->pdn & 0x10)) c->load_while_hp_up = true;
+        if (!c->load_dead) {
+            if ((v & 0x80) && !(c->hpload & 0x80)) c->int4 |= 0x01;             /* HPLOAD_ON */
+            if (!(v & 0x80) && (c->hpload & 0x80)) c->int4 |= 0x02;             /* HPLOAD_OFF */
+            if ((v & 0x01) && !(c->hpload & 0x01)) {                             /* DC_START */
+                const uint16_t o = c->load[(v & 0x10) ? 1 : 0];
+                if (c->load_fail) c->int4 |= c->load_fail;
+                else if (!o) c->int4 |= 0x40;                                    /* UNPLUG */
+                else { c->dc1 = (uint8_t)(o & 0xFF); c->dc2 = (uint8_t)(o >> 8); c->int4 |= 0x04; }
+            }
+        }
+        c->hpload = v; break;
     default: break;
     }
     return 0;
@@ -60,7 +81,13 @@ static int cr(void *ctx, uint32_t r, uint8_t *v)
     case 0x090001: *v = c->vol_b; return 0;
     case 0x090002: *v = c->vol_a; return 0;
     case 0x0F0000: *v = c->intst; c->intst = 0; return 0;
+    case 0x0D0000: *v = c->detctl; return 0;
     case 0x0D0001: *v = c->det; return 0;
+    case 0x0F0003: *v = c->int4; c->int4 = 0; return 0;
+    case 0x0F0013: *v = c->mask4; return 0;
+    case 0x0E0000: *v = c->hpload; return 0;
+    case 0x0E000D: *v = c->dc1; return 0;
+    case 0x0E000E: *v = c->dc2; return 0;
     default: *v = 0; return 0;
     }
 }
@@ -482,6 +509,75 @@ static void test_headphone(void)
     c.det = 0x20; CHECK_EQ_INT(pc_cs_headphone(&d), 0);
 }
 
+/* HPLOAD: the DC load measurement (DS 4.5.2, the Linux driver's CS43131 sequence) */
+static void test_hpload_dc(void)
+{
+    pc_cs_t d; chip_t c; mk(&d, &c);
+    uint16_t ohm = 1; uint8_t fl = 1;
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_ESTATE);      /* not booted */
+    pc_cs_probe(&d); pc_cs_boot(&d);
+    c.load[0] = 143; c.load[1] = 300 * 8;                                 /* 17.875 ohm (the IE200 on the board: 0x8F, 0x00) */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_OK);
+    CHECK_EQ_INT(ohm, 143); CHECK_EQ_INT(fl, 0);
+    CHECK_EQ_INT(c.hpload, 0);                                           /* the block is off again */
+    CHECK_EQ_INT(c.mask4, 0xFF);                                         /* its interrupts masked again */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 1, &ohm, &fl), PC_CS_OK);
+    CHECK_EQ_INT(ohm, 300 * 8);
+    c.load[0] = 1200 * 8 + 1;                                            /* the top of the range: the high byte matters */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_OK);
+    CHECK_EQ_INT(ohm, 1200 * 8 + 1);
+    CHECK(!c.load_while_hp_up);
+    CHECK_EQ_INT(d.state, PC_CS_READY);
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 2, &ohm, &fl), PC_CS_ESTATE);      /* no third channel */
+}
+
+static void test_hpload_failures(void)
+{
+    pc_cs_t d; chip_t c; mk(&d, &c);
+    uint16_t ohm = 7; uint8_t fl = 0;
+    pc_cs_probe(&d); pc_cs_boot(&d);
+    c.load[0] = 0;                                                       /* nothing plugged */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_ELOAD);
+    CHECK_EQ_INT(fl & 0x40, 0x40); CHECK_EQ_INT(ohm, 0);
+    CHECK_EQ_INT(c.hpload, 0); CHECK_EQ_INT(c.mask4, 0xFF);
+    c.load[0] = 144; c.load_fail = 0x10;                                  /* out of range */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_ELOAD);
+    CHECK_EQ_INT(fl & 0x10, 0x10);
+    c.load_fail = 0; c.load_dead = true;                                 /* no answer: a timeout, flags 0 */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_ELOAD);
+    CHECK_EQ_INT(fl, 0); CHECK_EQ_INT(c.hpload, 0);
+    c.load_dead = false;
+    pc_cs_start(&d, 48000, 32);                                          /* playing: refused, nothing written to the block */
+    CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_ESTATE);
+    CHECK(!c.load_while_hp_up);
+}
+
+/* the inverted retry flips the polarity in use (LAB lab_dac_hp_inv too), drops the debounce, and puts the detect back after */
+static void test_hpload_inverted(void)
+{
+    for (int lab = 0; lab < 2; lab++) {
+        pc_cs_t d; chip_t c; mk(&d, &c);
+        pc_cs_set_lab(&d, lab, 0);
+        pc_cs_probe(&d); pc_cs_boot(&d);
+        const uint8_t boot = lab ? 0xE4 : 0xC4;
+        CHECK_EQ_INT(c.detctl, boot);
+        c.load[0] = 143;
+        uint16_t ohm = 0; uint8_t fl = 0;
+        const int from = c.nw;
+        d.hpl_inv = 1;
+        CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_OK);
+        d.hpl_inv = 0;
+        const int i = idx(&c, 0x0D0000, from);
+        CHECK(i >= 0);
+        if (i >= 0) CHECK_EQ_INT(c.log[i].v, lab ? 0xC0 : 0xE0);          /* the other polarity, no debounce */
+        CHECK_EQ_INT(c.detctl, boot);                                     /* restored */
+        CHECK_EQ_INT(d.hpl_det_ctl, boot);
+        const int n = c.nw;
+        CHECK_EQ_INT(pc_cs_hpload_dc(&d, 0, &ohm, &fl), PC_CS_OK);       /* not inverted: the detect is not written */
+        CHECK_EQ_INT(idx(&c, 0x0D0000, n), -1);
+    }
+}
+
 static void test_io_failure(void)
 {
     pc_cs_t d; chip_t c; mk(&d, &c);
@@ -531,6 +627,9 @@ int main(void)
     RUN(test_drive_1v73);
     RUN(test_lab_boot_knobs);
     RUN(test_headphone);
+    RUN(test_hpload_dc);
+    RUN(test_hpload_failures);
+    RUN(test_hpload_inverted);
     RUN(test_io_failure);
     RUN(test_start_fails_midway_powers_down);
     return 0;

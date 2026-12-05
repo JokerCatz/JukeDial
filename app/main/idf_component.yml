@@ -11,6 +11,7 @@ dependencies:
     version: "~2.4.0"
     override_path: "../components/esp_tinyusb"
   # no changelog published -> not upgraded (the internal notes); lift after reading their release notes
+  espressif/usb: "^1.0.0"               # USB DAC (小尾巴): the USB host library (IDF 6.x moved it out of IDF); usb_dac.c is our own UAC2 class on it
   espressif/freetype: "==2.14.3~1"
   espressif/zlib: "==1.3.2~2"
   espressif/libpng: "==1.6.59"

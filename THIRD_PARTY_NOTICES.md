@@ -45,6 +45,7 @@ Scope: **firmware** = linked into the default image; **web tool only** = shipped
 | espressif/libpng (managed) | 1.6.59 | PNG Reference Library License v2 | `app/managed_components/espressif__libpng/LICENSE` (fetched by the build) | firmware |  |
 | espressif/qoi (managed) | 0.20260529.0 | MIT | `app/managed_components/espressif__qoi/LICENSE` (fetched by the build) | firmware | Dominic Szablewski. |
 | espressif/tinyusb (managed) | 0.21.0~4 | MIT | `app/managed_components/espressif__tinyusb/LICENSE` (fetched by the build) | firmware | hathach. |
+| espressif/usb (managed) | 1.6.0 | Apache-2.0 | `app/managed_components/espressif__usb/LICENSE` (fetched by the build) | firmware | USB host library (USB DAC, usb_dac.c). |
 | espressif/zlib (managed) | 1.3.2~2 | Zlib | `app/managed_components/espressif__zlib/LICENSE` (fetched by the build) | firmware | Jean-loup Gailly and Mark Adler. |
 | lvgl/lvgl (managed) | 9.5.0 | MIT | `app/managed_components/lvgl__lvgl/LICENCE.txt` (fetched by the build) | firmware | LVGL Kft. |
 | ESP-IDF | v6.1 | Apache-2.0 (with its own components: FreeRTOS MIT, lwIP BSD, mbedTLS Apache-2.0, Bluedroid Apache-2.0, picolibc BSD, ...) | the ESP-IDF tree (`LICENSE`, per-component licences) | firmware | Not stored here; the build uses the user's ESP-IDF. A patched copy of its Bluedroid is made by `tools/bt_ldac/make_bt.sh` (LDAC / aptX in the default image). |

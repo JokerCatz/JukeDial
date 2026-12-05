@@ -42,6 +42,7 @@ pc_test(test_btmeta_sm pc_btmeta.c pc_btmeta_sm.c)
 pc_test(test_diag pc_diag.c)
 pc_test(test_volume pc_volume.c)
 pc_test(test_volsel pc_volsel.c)
+pc_test(test_outpick pc_outpick.c)
 pc_test(test_wake pc_wake.c)
 pc_test(test_keys pc_keys.c)
 pc_test(test_themefile pc_themefile.c)
@@ -72,8 +73,8 @@ pc_test(test_extstream pc_extstream.c)
 pc_test(test_bleadv pc_bleadv.c)
 pc_test(test_i18n pc_i18n.c)
 pc_test(test_ratetest pc_ratetest.c)
-pc_test(test_fmtguard pc_fmtguard.c)
-pc_test(test_sdguide pc_sdguide.c pc_fmtguard.c)
+pc_test(test_fmtguard pc_fmtguard.c pc_size.c)
+pc_test(test_sdguide pc_sdguide.c pc_fmtguard.c pc_size.c)
 pc_test(test_cardtest pc_cardtest.c)
 pc_test(test_fsjob pc_fsjob.c)
 pc_test(test_pipe_rules pc_pipe_rules.c pc_rate.c)
@@ -358,6 +359,7 @@ pc_test(test_ambient pc_ambient.c)   # G5: the ambient scenes' motion (pc_ambien
 pc_test(test_beat pc_beat.c)   # ideas G3: the shared beat detector (pc_beat)
 pc_test(test_breath pc_breath.c)   # ideas G7: the breathing coach's timing (pc_breath, scr_breath)
 pc_test(test_tuner pc_tuner.c)   # tuner (tools ring): the YIN pitch detector, note / cents arithmetic and the reference tone
+pc_test(test_devinfo pc_devinfo.c pc_size.c)   # device info page: the headphone-load classification and the raw-value formatting (pc_devinfo, pc_size)
 
 # make lint: every first-party src/*.c (a glob, so a new file is covered without touching this list) compiled with -fanalyzer.
 # pc_inflate.c and pc_toml.c only #include vendored .c files (miniz, tomlc99): not ours. Vendored include dirs are SYSTEM.

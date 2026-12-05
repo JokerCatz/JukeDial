@@ -13,6 +13,8 @@ bool pc_plug_tick(pc_plug_t *p, bool usb_power, bool debug_port)
     return true;
 }
 
+void pc_plug_hold(pc_plug_t *p) { p->asked = true; }
+
 int pc_usb_where(bool mounted, bool ejected)
 {
     if (!mounted) return -1;                 /* no computer (also after an eject and the unplug) */

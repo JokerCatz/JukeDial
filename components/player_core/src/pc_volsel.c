@@ -13,6 +13,7 @@ int pc_volsel_clamp(int v, int max)
 
 int pc_volsel_wired(int stored, int max) { return pc_volsel_clamp(stored < 0 ? PC_VOL_DEFAULT : stored, max); }
 int pc_volsel_spk(int stored, int max) { return pc_volsel_clamp(stored < 0 ? PC_VOLSEL_SPK_DEFAULT : stored, max); }
+int pc_volsel_usb(int stored, int max) { return pc_volsel_clamp(stored < 0 ? PC_VOLSEL_USB_DEFAULT : stored, max); }
 
 typedef struct { uint8_t bda[6]; int vol; } ent_t;
 
@@ -111,7 +112,7 @@ int pc_volsel_bt_count(const char *list)
 const char *pc_volsel_name(pc_vout_t out, const uint8_t bda[6], char *buf, size_t cap)
 {
     if (out == PC_VOUT_BT && bda) snprintf(buf, cap, "bt:%02x%02x%02x%02x%02x%02x", bda[0], bda[1], bda[2], bda[3], bda[4], bda[5]);
-    else snprintf(buf, cap, "%s", out == PC_VOUT_CAST ? "cast" : out == PC_VOUT_SPEAKER ? "speaker" : out == PC_VOUT_BT ? "bt:?" : "wired");
+    else snprintf(buf, cap, "%s", out == PC_VOUT_CAST ? "cast" : out == PC_VOUT_SPEAKER ? "speaker" : out == PC_VOUT_USB ? "usb" : out == PC_VOUT_BT ? "bt:?" : "wired");
     return buf;
 }
 

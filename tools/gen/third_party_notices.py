@@ -60,6 +60,7 @@ MANAGED = {
     "espressif/esp_audio_codec": ("Espressif Modified MIT (use exclusively with Espressif products)", "LICENSE", FW, "SBC / AAC for Bluetooth."),
     "espressif/esp_new_jpeg": ("Espressif MIT (use on Espressif products)", "LICENSE", FW, ""),
     "espressif/tinyusb": ("MIT", "LICENSE", FW, "hathach."),
+    "espressif/usb": ("Apache-2.0", "LICENSE", FW, "USB host library (USB DAC, usb_dac.c)."),
     "espressif/cjson": ("MIT", "LICENSE", FW, "Dave Gamble and cJSON contributors."),
     "espressif/qoi": ("MIT", "LICENSE", FW, "Dominic Szablewski."),
     "espressif/esp_lvgl_adapter": ("Apache-2.0", "LICENSE", FW, ""),

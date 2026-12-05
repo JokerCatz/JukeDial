@@ -691,6 +691,11 @@ ACTIONS = {
     "cardtest": (["screen on"], seq("setui", "@0.3", "settings key cardtest", "@0.3", "cardtest tap raw", "@6", "cardtest tap file", "cardtest tap file", "@0.3", "back", "@0.3",
                                     "settings key cardtest", "@0.3", "cardtest tap file", "cardtest tap file", "@10", "help tap", "@0.3", "back", "@0.3", "back", "@0.3"),
                  ["screen off"], "記憶卡診斷: raw read finished, a file test cancelled by Back, a file test finished, 說明; Back"),
+    # devinfo: the device info page (plan 2026-12-06-device-info): open, two 2 s refreshes and a 10 s background read, Card diagnostics from its row and back, 說明, Back;
+    # then from the playing details page's row (the round sim has no headphone group: the FakePod measurement is in sim/tests/50_devinfo.sh)
+    "devinfo": (["screen on", "vol 0"], seq("setui", "@0.3", "settings key devinfo", "@11", "knob 6", "devinfo tap card", "@0.3", "back", "@0.3", "help tap", "@0.3", "back", "@0.3",
+                                          "back", "@0.3", "mp3 all", "@0.5", "uipush meta", "@0.3", "devinfo tap meta", "@2.5", "stop", "@0.3", "uihome", "@0.3"),
+                ["stop", "screen off"], "裝置資訊: refreshed, the expensive read, Card diagnostics and back, 說明; from the details page; Back"),
     # night3 E: pages the 2026-11-21 board night visited that no cycle covered. lab: the console's list / set / refused value / reset (each stores and re-reads the card config);
     # nowstyles: the three 播放頁樣式 values through the settings row (a switch while a track plays, the sharp cover swapped in each time), the page opened and left in each;
     # libwalk: the folder list (the _test_hires folder is the last of the list on the board), a folder opened and left, paged by the knob both ways

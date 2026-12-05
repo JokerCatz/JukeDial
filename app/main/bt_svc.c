@@ -326,7 +326,7 @@ int broadcast_on(void)
     if (s_lean) {                                      /* no player in this boot: the same sink set-up by hand (ui_cast_sink without player_ctl_changed) */
         s_hw = s_hr = 0; s_sink_sess++; hp_rsq_sink(true);
         audio_svc_set_remote_volume(NULL);
-        audio_svc_set_sink(hp_sink);
+        audio_svc_set_sink(hp_sink, &pc_dac_caps_sink48);
     } else ui_async(ui_cast_sink, (void *)1);
     snprintf(s_status, sizeof s_status, TZ("%s「%s」"), T(S_BROADCASTING) /* 廣播中： */, CAST_NAME);
     memlog("bt_broadcast");

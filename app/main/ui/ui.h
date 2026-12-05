@@ -78,7 +78,7 @@ const char *ui_strip_text(void);                         /* simulator only (cons
 void ui_fps_stat(void);                                /* console uistat: frame times since the last call */
 typedef struct { uint32_t n, avg_us, max_us, areas_x100, px_avg; } ui_frames_t;
 void ui_fps_read(ui_frames_t *out);                    /* the same numbers as ui_fps_stat prints, read and reset (the instrument's inst uistat) */
-/* lv_async_call from a task that is not the LVGL task (lv_async_call itself takes no lock) */
-void ui_async(void (*fn)(void *), void *arg);
+/* lv_async_call from a task that is not the LVGL task (lv_async_call itself takes no lock); false: not queued (out of LVGL memory), fn will not run */
+bool ui_async(void (*fn)(void *), void *arg);
 /* filled in by later tasks: called when the volume changes */
 extern void (*ui_volume_hook)(int vol);

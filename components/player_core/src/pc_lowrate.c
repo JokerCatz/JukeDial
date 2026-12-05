@@ -7,6 +7,8 @@ static const uint32_t FAKEPOD_LIST[] = { 32000, 44100, 48000, 88200, 96000, 1764
 const pc_dac_caps_t pc_dac_caps_round = { 1, 48000, ROUND_LIST, sizeof ROUND_LIST / sizeof *ROUND_LIST, 384000, 0, 0 };
 const pc_dac_caps_t pc_dac_caps_fakepod = { 0, 0, FAKEPOD_LIST, sizeof FAKEPOD_LIST / sizeof *FAKEPOD_LIST, 384000, 32000, 16000 };   /* DACFS: >= 32 kHz native by reprogramming the DAC, 16 .. 32 kHz upsampled by the stage, < 16 kHz refused */
 
+const pc_dac_caps_t pc_dac_caps_sink48 = { 1, 48000, NULL, 0, 48000, 0, 0 };
+
 bool pc_dac_has(const pc_dac_caps_t *c, uint32_t rate)
 {
     if (!rate || rate > c->max) return false;
@@ -46,9 +48,37 @@ uint32_t pc_dac_pick_rate(const pc_dac_caps_t *c, uint32_t src, uint32_t out_max
     return 0;
 }
 
-uint32_t pc_dac_fix_max(const pc_dac_caps_t *c, bool sink, uint32_t cap, uint32_t hw_cap)
+uint32_t pc_sink_max(const pc_dac_caps_t *s, uint32_t raw, uint32_t burst)
 {
-    uint32_t m = pc_out_max_rate(sink ? PC_OUT_SINK : PC_OUT_WIRED, hw_cap < cap ? hw_cap : cap);
+    if (!s) return 0;
+    const uint32_t today = pc_out_max_rate(PC_OUT_SINK, 0);   /* 48000: the sink plan before the USB DAC */
+    uint32_t r = raw;
+    for (int n = 0; r && raw <= PC_SRC_MAX_RATE; n++) {
+        if (r <= s->max && pc_dac_has(s, r) && pc_pipe_plan(raw, r, burst, PC_PIPE_SINK).pipe == r)
+            return r > today || pc_pipe_plan(raw, today, burst, PC_PIPE_SINK).pipe != r ? r : today;
+        if ((r & 1) || n >= 3) break;                     /* pc_pipe_plan's exact halving: even rates, three at most */
+        r /= 2;
+    }
+    return today;
+}
+
+bool pc_sink_converts(const pc_dac_caps_t *s) { return s && s != &pc_dac_caps_sink48; }
+
+pc_pipe_t pc_sink_fix(const pc_dac_caps_t *s, uint32_t raw, pc_pipe_t p, uint32_t *from)
+{
+    if (from) *from = 0;
+    return pc_sink_converts(s) ? pc_dac_fix(s, raw, s->max, 0, p, from) : p;   /* sink_max 0: the sink's set is the DAC here; its own ceiling bounds the pick */
+}
+
+uint32_t pc_sink_mixer_rate(const pc_dac_caps_t *s, uint32_t rate)
+{
+    if (!pc_sink_converts(s) || pc_dac_has(s, rate)) return rate;
+    return pc_dac_pick_rate(s, rate, s->max);
+}
+
+uint32_t pc_dac_fix_max(const pc_dac_caps_t *c, uint32_t sink_max, uint32_t cap, uint32_t hw_cap)
+{
+    uint32_t m = sink_max ? sink_max : pc_out_max_rate(PC_OUT_WIRED, hw_cap < cap ? hw_cap : cap);
     return m > c->max ? c->max : m;
 }
 
@@ -59,10 +89,10 @@ int pc_up_want(int carry, int frames, uint32_t in, uint32_t out)
     return want < 0 ? 0 : want;
 }
 
-pc_pipe_t pc_dac_fix(const pc_dac_caps_t *c, uint32_t raw, uint32_t out_max, bool sink, pc_pipe_t p, uint32_t *from)
+pc_pipe_t pc_dac_fix(const pc_dac_caps_t *c, uint32_t raw, uint32_t out_max, uint32_t sink_max, pc_pipe_t p, uint32_t *from)
 {
     if (from) *from = 0;
-    if (sink || !raw || (c->native_from && (raw >= c->native_from || raw < c->resample_floor)) || (p.pipe && pc_dac_has(c, p.pipe))) return p;   /* FakePod: >= 32 kHz never gets a stage, < 16 kHz neither (both stay as they are: native, or refused with the reason) */
+    if (sink_max || !raw || (c->native_from && (raw >= c->native_from || raw < c->resample_floor)) || (p.pipe && pc_dac_has(c, p.pipe))) return p;   /* FakePod: >= 32 kHz never gets a stage, < 16 kHz neither (both stay as they are: native, or refused with the reason) */
     uint32_t t = pc_dac_pick_rate(c, raw, out_max);
     if (!t) return p;
     if (from) *from = raw;

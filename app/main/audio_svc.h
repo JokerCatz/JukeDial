@@ -4,7 +4,9 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "esp_err.h"
 #include "pc/pc_backend.h"
+#include "pc/pc_lowrate.h"
 #include "pc/pc_voice.h"
 /* Audio on core 1 (spec 4.2): pulls a backend (or a mixer), applies volume and the post hook,
  * writes I2S in 10 ms blocks. Sources are owned by the service once handed over. */
@@ -46,12 +48,27 @@ void audio_svc_pause(bool pause);
 /* paused as commanded, in queue order: the last audio_svc_pause, cleared by a play / mixer / stop (they start or end a
  * source un-paused). Read by the UI so a page created over a paused source shows it paused, without waiting for the task. */
 bool audio_svc_paused(void);
-/* another output instead of I2S (Bluetooth headphones): called on the audio task with each 10 ms block of
+/* 裝置資訊頁 / console `dac load`: the headphone DC load (FakePod CS43131 HPLOAD, bsp_audio_hpload) measured ON the audio task between two blocks, so a play / next /
+ * stop / rate switch / sink change sent meanwhile runs after it, never inside it; the task gives the sound back itself (audio_unmute, never under a sink).
+ * Any task but the audio task; blocks until done (normally 1-2 s, at most 6 s when the measurement block answers late or never (bsp_dac_hpload's bounded waits); no
+ * blocks are written meanwhile, the source waits where it was: pause first to keep the position shown).
+ * rc / ohm (1/8 ohm) / flags per channel as pc_cs_hpload_dc gives them (pc_hpl_classify). Returns ESP_OK, AUD_ERR_HPLOAD_SINK (another output carries the sound:
+ * not measured), AUD_ERR_HPLOAD_BUSY (the command queue full or no memory for the request: refused before anything was touched), or bsp_audio_hpload's error
+ * (ESP_ERR_NOT_SUPPORTED round board, ESP_ERR_INVALID_STATE DAC not up, a DAC restart error: muted until the next track).
+ * Before audio_svc_start (no audio task) it measures on the caller's task. */
+typedef struct { int rc[2]; uint16_t ohm[2]; uint8_t flags[2]; } aud_hpload_t;
+#define AUD_ERR_HPLOAD_SINK ESP_ERR_NOT_ALLOWED
+#define AUD_ERR_HPLOAD_BUSY ESP_ERR_NOT_FINISHED
+esp_err_t audio_svc_hpload(int inv, aud_hpload_t *out);
+bool audio_svc_sink_on(void);   /* any task: a sink (Bluetooth, the broadcast, the USB DAC) carries the sound, not the 3.5 mm output */
+/* another output instead of I2S (Bluetooth headphones, the broadcast, the USB DAC): called on the audio task with each 10 ms block of
  * interleaved stereo float at `rate` (after volume and fades, before any narrowing; full scale = +-1.0), never more than PC_SINK_MAX_BLOCK
- * frames per call (a longer block, the one made just before the pipeline was re-planned for the sink, comes in several calls); it may block,
- * which then paces the audio task. NULL = back to I2S. */
+ * frames per call (a longer block, a hi-res one for the USB DAC or the one made just before the pipeline was re-planned for the sink, comes in several calls); it may block,
+ * which then paces the audio task. NULL = back to I2S. rates (USB DAC plan Task 4): the rates the sink takes; the pipeline is planned for it (pc_sink_max:
+ * the source's own rate when the sink takes it, else the halving it takes); Bluetooth and the broadcast &pc_dac_caps_sink48 (48k, as before; NULL means that too),
+ * the USB DAC usb_dac_rates(). Stored before the sink; a sink with other rates (USB DAC <-> headset) re-plans what plays. Ignored with fn NULL. */
 typedef void (*aud_sink_fn)(const float *lr, int frames, uint32_t rate);
-void audio_svc_set_sink(aud_sink_fn fn);          /* spec 5.8: hold the source, output silence; false resumes */
+void audio_svc_set_sink(aud_sink_fn fn, const pc_dac_caps_t *rates);
 void audio_svc_set_volume(int vol);
 /* Remote volume (Bluetooth headphones with AVRCP absolute volume): while set, blocks that go to a sink are at unity gain (the
  * headset does the volume) and every audio_svc_set_volume value is also handed to fn (any task: fn must only post). Blocks to
@@ -68,6 +85,10 @@ void audio_svc_volume_release(void);
 bool audio_svc_volume_held(void);
 int  audio_svc_volume_req(void);
 uint32_t audio_svc_block_mark(void);
+/* audio task only (a sink): the block being handed to the sink was computed at unity, or is the first block after a unity one (it ramps from unity
+ * down to the device's volume) (a mirror of that block's pc_rv_block result). The USB DAC writes silence for such a block: the headset's unity never
+ * reaches it (USB DAC plan, ruling 4b). An ordinary volume change or pause is never hot. */
+bool audio_svc_block_hot(void);
 void audio_svc_status(aud_status_t *out);
 /* any task: the live generation (the existing s_live_gen, read only): the gen of the play / mixer / queued next the service was last handed,
  * 0 after a stop or a fade. While it is set and differs from audio_svc_status().gen a source is still opening and its rate is not known yet
@@ -76,6 +97,7 @@ uint32_t audio_svc_live_gen(void);
 /* The wired DAC refused the last source for its rate (pc_dac_unsupported): the rate in Hz once, then 0 (read and cleared). The player shows the reason before it skips. */
 uint32_t audio_svc_take_low_rate(void);
 bool audio_svc_low_is_hard(void);       /* the refusal read by take_low_rate was the hard limit (dac_hard_rate), not an unsupported rate (FakePod) */
+bool audio_svc_low_is_usb(void);        /* USB DAC fix wave: the refusal read by take_low_rate was the USB DAC's (a rate it lacks and the stage cannot convert to) */
 /* A thing about the wired DAC the user should be told once (FakePod): kind 1 = the PLL did not lock (plays from the crystal clock), 2 = the DAC did not answer (muted, reset),
  * 3 = serial-port errors at *arg Hz (one tier down). Read and cleared; 0 = nothing. */
 uint8_t audio_svc_take_dac_note(uint32_t *arg);
@@ -83,7 +105,7 @@ uint8_t audio_svc_take_dac_note(uint32_t *arg);
  * copied under the service's lock. src_rate: the source's own rate (0: nothing opened); pipe_rate: after the halving stage = the DAC's or the
  * sink's input rate; out_rate / bclk / out_bits: the I2S channel (0 while it is released for a sink); hw_cap: the highest rate the DAC clock
  * took this boot (drops one tier on a refused or wrong clock); cap: the wired ceiling the current source was planned with (dac_max_rate); pipe_why:
- * pc_pipe_why_t of the last halving (native when none); sink: the plan is for a sink (Bluetooth, 48k); underruns_src: I2S underruns since the
+ * pc_pipe_why_t of the last halving (native when none); sink: the plan is for a sink (Bluetooth 48k, the USB DAC its rates), sink_max: that sink's ceiling (0: none); underruns_src: I2S underruns since the
  * current source started; wr_timeouts: failed I2S writes since boot. hires T7 (the 現況 page): fmt: the source's format name (backend `name`, "Synth" for a
  * mixer, a static string), NULL = no source; src_bits: its bit depth, 0 = lossy or unknown; kbps: its reader size * 8 / length_ms, 0 when either is unknown;
  * released: the I2S channel is released (a sink carries the sound, or a reinit is pending: the page says so when no sink is on). */
@@ -91,6 +113,7 @@ typedef struct {
     uint32_t src_rate, pipe_rate, out_rate, bclk, hw_cap, cap;
     uint8_t pipe_why, halvings, out_bits;
     bool sink;
+    uint32_t sink_max;
     uint32_t underruns_src, wr_timeouts;
     uint32_t start_underruns_src;   /* night3 C: the underruns of the start gap (before the first data of the source reached the DMA: silence while the first block decodes), apart from underruns_src (steady) */
     const char *fmt;

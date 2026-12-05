@@ -62,7 +62,7 @@ grep -q 'if (e != ESP_OK || e2 != ESP_OK) s_rate = 0;' components/jc3636f118_bsp
 # (and the fake's plan): the plan arguments (no copy left in either), the ceiling step, the failure class (both failure sites), the join kind (gapless test, the
 # rate-change join, the queue line), the write-or-drop rule; m1: a failed switch that keeps the ceiling releases the channel at every rate (no 48k gate); m3: s_info
 # is filled once before the task starts; m5: APP switch only after a switch that worked (the retry prints its own line)
-[ "$(grep -c 'pc_plan_args(raw, burst, P.sink, cap_req(), P.hw_cap)' $AS)" = 1 ] && [ "$(grep -c 'pc_plan_args(raw, burst, P.sink, P.cap, P.hw_cap)' $AS)" = 1 ] && ! grep -q 'plan_args(uint32_t' $AS && grep -q 'pc_plan_args(rate, burst, s_sink, cap, PC_AUDIO_MAX_RATE)' sim/fake_audio_svc.c && ! grep -q 'pc_out_max_rate(' sim/fake_audio_svc.c || fail hr5b_plan_args_shared
+[ "$(grep -c 'pc_plan_args(raw, burst, sm, cap_req(), P.hw_cap)' $AS)" = 1 ] && [ "$(grep -c 'pc_plan_args(raw, burst, sm, P.cap, P.hw_cap)' $AS)" = 1 ] && [ "$(grep -c 'const uint32_t sm = sink_max(raw, burst);' $AS)" = 2 ] && grep -q 'return pc_sink_max(P.sink, raw, burst);' $AS && ! grep -q 'plan_args(uint32_t' $AS && grep -q 'pc_plan_args(rate, burst, sm, cap, PC_AUDIO_MAX_RATE)' sim/fake_audio_svc.c && grep -q 'const uint32_t sm = pc_sink_max(s_sink, rate, burst);' sim/fake_audio_svc.c && ! grep -q 'pc_out_max_rate(' sim/fake_audio_svc.c || fail hr5b_plan_args_shared
 grep -q 'uint32_t t = pc_hires_tier_down(rate);' $AS && ! grep -q 't \* 2 < rate' $AS || fail hr5b_tier_down
 [ "$(grep -c '> 48000 && pc_hires_failure_lowers_cap(e, e == ESP_ERR_INVALID_RESPONSE)' $AS)" = 2 ] && ! grep -q 'clock_err' $AS && grep -q 'PC_ERR_NOT_SUPPORTED == ESP_ERR_NOT_SUPPORTED' $AS || fail hr5b_failure_class
 grep -q 'return pc_join_kind(P.src, P.plan, n->rate, plan_of(n->rate, n->burst)) == PC_JOIN_GAPLESS;' $AS && grep -q 'pc_join_name(pc_join_kind(P.src, P.plan, n->rate, plan_of(n->rate, n->burst)))' $AS && ! grep -q 'pc_join_kind(P.src, clock_plan()' $AS && grep -q '} else if (pc_join_kind(was_raw, was, r, P.plan) == PC_JOIN_RATE_CHANGE || s_rate_stale || build) {' $AS && grep -q 'pc_join_name(pc_join_kind(' $AS && ! grep -q 'short mute' $AS || fail hr5b_join_kind
@@ -70,6 +70,7 @@ grep -q 'uint8_t bits = pc_block_route(sink != NULL, !s_released, brate, s_rate)
 ! grep -q 'if (rate > 48000) {' $AS && [ "$(grep -c 'release_retry(rate);' $AS)" = 2 ] || fail hr5b_retry_every_rate
 sed -n '/^void audio_svc_start/,/^}/p' $AS | grep -B1 'xTaskCreatePinnedToCoreWithCaps(task' | head -1 | grep -q 'info_update();' || fail hr5b_info_at_start
 [ "$(grep -c 'APP switch ms=' $AS)" = 2 ] && [ "$(grep -c 'if (sw == SW_OK) printf("APP switch ms=' $AS)" = 2 ] || fail hr5b_switch_line_after_retry
+# (USB DAC plan Task 4: the sink argument is the sink's ceiling for the source, sm = pc_sink_max of the sink's rates, in both the firmware and the fake)
 # T5b fix 1: the task-level calls the review's mutations are about (rules alone cannot see them deleted): the sink came / went re-plans (2 sites) and the halving stage;
 # a mixer whose reinit fails with a clock error keeps the 1 s retry pace (hires_off's SW_RETRY does not reset the timer)
 [ "$(grep -c 'switch_rate(replan());' $AS)" = 2 ] || fail hr5b_pin_replan_sites

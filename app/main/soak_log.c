@@ -4,8 +4,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include "audio_svc.h"
-#include "esp_heap_caps.h"
-#include "esp_timer.h"
+#include "devinfo.h"
 #include "lvgl.h"
 #include "player_ctl.h"
 #include "power_svc.h"
@@ -32,11 +31,12 @@ static void tick(lv_timer_t *t)
     const now_ops_t *o = player_ctl_now();
     char title[64] = "";
     if (o && o->playing()) o->title(title, sizeof title);
+    devinfo_mem_t m;   /* the device info reader's snapshot (devinfo.h) */
+    devinfo_mem(&m);
     char b[256];
     snprintf(b, sizeof b, "t=%lld state=%d underruns=%lu blk_max_us=%lu cpu1=%.0f int_free=%u int_min=%u psram_free=%u pwr=%d now=%s\n",
-             esp_timer_get_time() / 1000000, st.state, (unsigned long)a.underruns, (unsigned long)a.blk_max_us, a.cpu1,
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), power_svc_state(), title);
+             (long long)devinfo_uptime_s(), st.state, (unsigned long)a.underruns, (unsigned long)a.blk_max_us, a.cpu1,
+             (unsigned)m.int_free, (unsigned)m.int_min, (unsigned)m.psram_free, power_svc_state(), title);
     line(b);
 }
 

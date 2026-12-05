@@ -1,16 +1,26 @@
 # Changelog
 
+## 2026.12.06 — device info page, headphone impedance (FakePod)
+
+Tested on the host and in the simulator; the page and the measurement were also tried on a FakePod (not on the round board):
+- New 裝置資訊 (device info) page: the first row of Settings > 系統 (System), and the last row of the playing details page. It shows the device's values as they are, with no verdicts, only unit conversions: model, firmware, content pack, chip; battery and power; screen; sound output, volume and what is playing; Bluetooth; Wi-Fi (no network name, no MAC address); card capacity and free space; memory; flash and partitions; uptime and CPU clock; sensors and peripherals. Only what the board has is listed. Most values refresh every 2 seconds, the card and the clock chip every 10 seconds; nothing is stored.
+- FakePod: headphone DC impedance on the device info page. Tap twice to measure; the headphone amplifier has to be off, so playback pauses for about 2 seconds and then plays on (take the headphones off first). Each channel shows the value the CS43131 measured, to 1/8 Ω; its range is 8-1200 Ω and its datasheet accuracy ±10 %, ±1 Ω. Outside the range (also with nothing plugged in) it says so; with Bluetooth, the USB DAC or the broadcast as the output it is not measured. The result stays on the page only.
+- The values the status report, the console, the diagnostics log and the crash line give (memory, Wi-Fi, battery and others) now come from the same readers as the page, so one value reads the same everywhere.
+- The UI font (ui-tc.ttf) gains the ± sign.
+
+- USB DAC output (new, NOT yet tried on either board; tested on the host and in the simulator): a USB-C DAC dongle (USB Audio Class 2, high speed) on the OTG side of the port becomes the output; the last connected output wins (headset or dongle), unplugging the dongle while it plays pauses, the dongle keeps its own volume (always the player's own volume), 24-bit and the native rate up to what the stream can carry. Neither board powers its USB port, so a bus-powered dongle needs a powered OTG adapter that keeps the charging lines and the data lines separate (an adapter that joins both data pairs makes the player think a computer is attached). Asynchronous dongles are fed at the nominal rate (their feedback is not read yet), which may give a rare small click.
+
+The TF card pack is unchanged (it carries no fonts): keep the card pack from 2026.12.01. The ± sign comes with the firmware image's built-in fonts. Only a card that holds its own copy of the fonts in `_player/fonts/` (put there by hand) shows ± as a missing glyph: replace those files with the ones from `fonts/` or delete them to use the built-in fonts.
+
 ## 2026.12.05 — fixes from the third user report
 
-Tested on the host and in the simulator only (not yet on the boards):
-- Music is found in any folder on the card, at any depth, and directly in the card root. Before, only the `export` folder was read, so a top-level `Music` folder never showed up. The folders `export`, `music` (any case), `音乐` and `音樂` are shown merged at the top of the library. Device and content folders (`_player`, photos, lists, vocab, chiptune, fortune, instrument) and system folders are not read. The library is rescanned once after the update.
+Tested on the host and in the simulator only (not yet on the boards); the TF card pack is unchanged (keep the one from 2026.12.01):
+- Music is found in any folder on the card, at any depth, and directly in the card root. Before, only the `export` folder was read, so a top-level `Music` folder never showed up. The folders `export`, `music` (any case), `音乐` and `音樂` are shown merged at the top of the library. Device and content folders (`_player`, photos, lists, vocab, chiptune, fortune, instrument) and system folders are not read. The library index is rebuilt once after the update.
 - WAV files show title, artist, album, date and track from their LIST/INFO tags and from an embedded ID3 tag, including its cover.
 - The lyrics page also reads lyrics embedded in the song (MP3 USLT, FLAC/Ogg LYRICS, M4A ©lyr) when there is no `.lrc` file; the `.lrc` file still wins. Embedded lyrics without time tags show a message instead of "no lyrics".
-- New web setting "volume change per knob step" (1-5, default 1; it was fixed at 2).
-- Headphone volume sync (AVRCP absolute volume) is now off by default and moved to the web tool's advanced settings; a saved choice is kept. With it off, the player's own volume is used, in small even steps.
+- New setting "volume change per knob step" (1-5, default 1; it was fixed at 2).
+- Headphone volume sync (AVRCP absolute volume) is now off by default and moved to the web tool's advanced settings; a saved choice is kept.
 - Fixed a possible out-of-bounds read on FLAC/Ogg files with a damaged comment header.
-
-The TF card pack is unchanged: keep the one from 2026.12.01.
 
 ## 2026.12.04 — fixes from the second user reports (diagnostics logs)
 

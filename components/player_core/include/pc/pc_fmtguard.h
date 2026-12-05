@@ -66,7 +66,7 @@ typedef enum { PC_FMT_OUT_DONE, PC_FMT_OUT_UNTOUCHED, PC_FMT_OUT_BROKEN, PC_FMT_
 int pc_fmt_outcome(int stage, bool ok);
 const char *pc_fmt_stage_name(int stage);                                                    /* before write mkfs mount ("?") */
 const char *pc_fmt_outcome_name(int out);                                                    /* done untouched broken unmounted ("?") */
-/* the card's size as printed on it (decimal): "962 MB", "3.9 GB", "31.9 GB", "125 GB" */
+/* the card's size as printed on it (decimal): "962 MB", "3.9 GB", "31.9 GB", "125 GB"; pc_fmt_size(PC_SI, whole MB at the least), the one formatter */
 void pc_fmt_size_label(uint64_t bytes, char *b, size_t n);
 
 #ifdef __cplusplus

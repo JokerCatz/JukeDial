@@ -14,6 +14,7 @@
 #include "esp_timer.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "pc/pc_burst.h"
 #include "pc/pc_dacmax.h"
 #include "pc/pc_extvoice.h"
@@ -40,7 +41,7 @@
 #define SPEC_N 1024
 #define FADE_MS 10000
 
-typedef enum { CMD_PLAY, CMD_MIXER, CMD_TRACK, CMD_STOP, CMD_PAUSE, CMD_QUEUE, CMD_GAIN, CMD_OPENED, CMD_OPEN_FAILED } cmd_type_t;
+typedef enum { CMD_PLAY, CMD_MIXER, CMD_TRACK, CMD_STOP, CMD_PAUSE, CMD_QUEUE, CMD_GAIN, CMD_OPENED, CMD_OPEN_FAILED, CMD_HPLOAD } cmd_type_t;
 
 /* A library source watches its own reads: how far the decoder has read tells the time left when the backend
  * does not know its length (gapless pre-open). Heap, so the backend's copy of the reader stays valid. */
@@ -81,6 +82,7 @@ typedef struct {
     int64_t t_us;
     aud_opts_t o;
     next_t *next;              /* CMD_QUEUE, CMD_OPENED */
+    struct hpl_req *hpl;       /* CMD_HPLOAD: the caller's request (it waits on its semaphore) */
 } cmd_t;
 
 static QueueHandle_t s_cmd, s_evt;
@@ -115,6 +117,13 @@ static bool s_released;              /* audio task only: the I2S channel was del
  * mode task), read by the audio task and by audio_svc_set_volume: one pointer-sized word. s_target_gain stays the device's volume all along;
  * unity applies only to a block that goes to a sink (one snapshot of s_sink per block), never to an I2S block. */
 static aud_remote_vol_fn s_remote;   /* only through __atomic_load_n / __atomic_store_n, seq_cst */
+/* USB DAC plan Task 4: the rates the sink takes (pc_dac_caps_t; Bluetooth pc_dac_caps_sink48, the USB DAC usb_dac_rates). audio_svc_set_sink stores it BEFORE s_sink
+ * (then a release fence), only for a sink (clearing the sink keeps the last rates); the audio task loads it after its one s_sink snapshot (an acquire fence first), so a
+ * block that sees a new sink sees that sink's rates (an old sink may see the new rates for one block: its plan comes a block early, the old sink drops what it cannot take). */
+static EXT_RAM_BSS_ATTR const pc_dac_caps_t *s_sink_rates;
+static EXT_RAM_BSS_ATTR uint32_t s_sink_gen;   /* fix 1: one more at every audio_svc_set_sink with a sink (stored with the rates): the same set pointer with new contents still re-plans */
+static EXT_RAM_BSS_ATTR bool s_blk_hot;   /* audio task only: a read-only mirror of this block's pc_rv_block result (at unity, or the first block after a unity one), or the first block to another sink: audio_svc_block_hot */
+static EXT_RAM_BSS_ATTR aud_sink_fn s_blk_sink;   /* audio task only: the previous block's sink snapshot (fix wave: the first block to a new sink starts from the old output's gain) */
 static volatile int s_vol_last;      /* the last audio_svc_set_volume value (remote volume or not): what the remote path starts from */
 /* BTVOL (volumes per output, vol_out.c): while the output changes, a ceiling on every value audio_svc_set_volume takes (pc_volhold: the newest
  * request is kept and applied by audio_svc_volume_release). Under s_mux; PSRAM, 0 B internal. It only decides WHICH value becomes the device volume
@@ -148,7 +157,8 @@ static struct {
     float *sbuf;               /* PSRAM, 2 x PC_UP_SBUF_FRAMES: the source block before the halving / rate stage */
     uint32_t src, burst;       /* the current source's raw rate (0: none) and burst */
     pc_pipe_t plan;            /* its plan (plan.pipe = s_rate once switched) */
-    bool sink;                 /* the plan is for a sink: the audio task's last s_sink snapshot (the one per block) */
+    uint32_t sink_gen;         /* the s_sink_gen the plan was made with */
+    const pc_dac_caps_t *sink; /* the plan is for a sink (NULL: the wired DAC): the rates of the audio task's last s_sink snapshot (the one per block); its ceiling for a source: pc_sink_max */
     uint32_t cap;              /* the user's ceiling this source was planned with (cap_req() at its open) */
     volatile uint32_t cap_req; /* the ceiling asked for (dac_max_rate, normalised): any task writes (audio_svc_set_cap), the audio task reads; PSRAM, 0 B internal */
     uint32_t hw_cap;           /* the DAC clock's ceiling this boot: one tier down per refused / wrong clock */
@@ -365,7 +375,7 @@ static void info_update(void)   /* audio task; once in audio_svc_start before th
                      .out_rate = bsp_audio_rate(), .bclk = bsp_audio_bclk(), .hw_cap = P.hw_cap,
                      .cap = P.cap, .pipe_why = S.h || S.mix ? P.plan.why : PC_PIPE_NATIVE, .halvings = S.h || S.mix ? P.plan.halvings : 0,   /* idle: no plan to show (T8b; P.plan stays for the next join) */
                      .out_bits = bsp_audio_bits(),
-                     .sink = P.sink, .underruns_src = bsp_audio_underruns() - P.under0, .start_underruns_src = bsp_audio_start_underruns() - P.su0, .wr_timeouts = P.wr_err + bsp_audio_burst_wr_err(),
+                     .sink = P.sink != NULL, .sink_max = P.sink ? P.sink->max : 0, .underruns_src = bsp_audio_underruns() - P.under0, .start_underruns_src = bsp_audio_start_underruns() - P.su0, .wr_timeouts = P.wr_err + bsp_audio_burst_wr_err(),
                      .fmt = P.fmt, .src_bits = P.src_bits, .kbps = P.kbps, .released = s_released, .next_rate = s_next ? s_next->rate : 0 };   /* next_rate: T10b fix 1 */
     portENTER_CRITICAL(&s_mux);
     s_info = i;
@@ -399,19 +409,23 @@ static void plan_log(void)      /* APP pipe once per plan change, never per bloc
 #else
 #define DAC_CAPS (&pc_dac_caps_round)
 #endif
-static pc_pipe_t fix_plan(uint32_t raw, uint32_t out_max, pc_pipe_t p, uint32_t *from)
+static pc_pipe_t fix_plan(uint32_t raw, uint32_t sink_max, uint32_t out_max, pc_pipe_t p, uint32_t *from)
 {
     if (from) *from = 0;
-    return P.up ? pc_dac_fix(DAC_CAPS, raw, out_max, P.sink, p, from) : p;
+    if (P.up && P.sink) return pc_sink_fix(P.sink, raw, p, from);   /* USB DAC fix wave (ruling 9): the USB DAC's set is the stage's caps; Bluetooth: p as it is (as pc_dac_fix gave every sink) */
+    return P.up ? pc_dac_fix(DAC_CAPS, raw, out_max, sink_max, p, from) : p;
 }
+/* USB DAC plan Task 4: the sink's ceiling for this source (0: the wired DAC). Bluetooth 48000 for every source; the USB DAC the native rate when it takes it, else the halving it takes */
+static uint32_t sink_max(uint32_t raw, uint32_t burst) { return pc_sink_max(P.sink, raw, burst); }
 
 static pc_pipe_t plan_of_from(uint32_t raw, uint32_t burst, uint32_t *from)   /* what plan_set would give, without touching the stage (*from: the stage's source rate, 0 = no stage) */
 {
-    pc_plan_args_t a = pc_plan_args(raw, burst, P.sink, cap_req(), P.hw_cap);
+    const uint32_t sm = sink_max(raw, burst);
+    pc_plan_args_t a = pc_plan_args(raw, burst, sm, cap_req(), P.hw_cap);
     pc_dac_clamp_args(DAC_CAPS, &a);
     pc_pipe_t p = pc_pipe_plan(raw, a.out_max, burst, a.limit_why);
     if (p.halvings && !P.halve) p.pipe = 0;               /* no stage memory (allocation failed at start): only native plans */
-    return fix_plan(raw, pc_dac_fix_max(DAC_CAPS, P.sink, cap_req(), P.hw_cap), p, from);   /* the pick's ceiling is the user's, not the plan's 48k no-clock-row one */
+    return fix_plan(raw, sm, pc_dac_fix_max(DAC_CAPS, sm, cap_req(), P.hw_cap), p, from);   /* the pick's ceiling is the user's, not the plan's 48k no-clock-row one */
 }
 
 static pc_pipe_t plan_of(uint32_t raw, uint32_t burst) { return plan_of_from(raw, burst, NULL); }
@@ -446,8 +460,10 @@ static bool up_prepare(uint32_t in, uint32_t out, bool fresh)
  * Returns the pipeline rate, 0 = refused (logged as the board's refusal line; the caller ends the source as a failed open). */
 static EXT_RAM_BSS_ATTR volatile uint32_t s_low_rate;   /* PSRAM: the last refusal for a rate below the wired DAC's minimum (0 = none) */
 static EXT_RAM_BSS_ATTR bool s_low_hard;
+static EXT_RAM_BSS_ATTR bool s_low_usb;   /* fix wave: the refusal was the USB DAC's (its set, nothing the stage could convert to) */
 uint32_t audio_svc_take_low_rate(void) { uint32_t r = s_low_rate; s_low_rate = 0; return r; }
 bool audio_svc_low_is_hard(void) { return s_low_hard; }
+bool audio_svc_low_is_usb(void) { return s_low_usb; }
 static EXT_RAM_BSS_ATTR volatile uint8_t s_dac_note;   /* audio_svc_take_dac_note */
 static EXT_RAM_BSS_ATTR volatile uint32_t s_dac_note_arg;
 static EXT_RAM_BSS_ATTR volatile bool s_dac_silenced;   /* the wired DAC did not answer: the digital gain is 0 until a volume write is read back again (I1) */
@@ -479,9 +495,10 @@ static void os_record(uint32_t raw, pc_pipe_t p, uint32_t up_from, bool hard)
 }
 static uint32_t plan_set(uint32_t raw, uint32_t burst, bool fresh)
 {
-    if (fresh && pc_dac_over_hard(DAC_CAPS, P.sink, raw, hard_limit())) {   /* refused before anything is opened or read (FIX4 I5: a new source only: a changed hard limit never ends the one that plays) */
+    const uint32_t sm = sink_max(raw, burst);
+    if (fresh && pc_dac_over_hard(DAC_CAPS, sm, raw, hard_limit())) {   /* refused before anything is opened or read (FIX4 I5: a new source only: a changed hard limit never ends the one that plays) */
         printf("APP dac rate: source %lu Hz is above the hard limit %lu Hz (dac_hard_rate): source refused\n", (unsigned long)raw, (unsigned long)hard_limit());
-        s_low_rate = raw; s_low_hard = true;
+        s_low_rate = raw; s_low_hard = true; s_low_usb = false;
         os_record(raw, (pc_pipe_t){ 0, 0, PC_PIPE_NATIVE }, 0, true);
         P.up_in = P.up_out = 0;
         P.src = 0;
@@ -492,7 +509,7 @@ static uint32_t plan_set(uint32_t raw, uint32_t burst, bool fresh)
         P.hw_cap = pc_hw_cap_after_cap_change(P.cap, nc, P.hw_cap);   /* raising the setting tries the DAC at the new rate once more */
         P.cap = nc;
     }
-    pc_plan_args_t a = pc_plan_args(raw, burst, P.sink, P.cap, P.hw_cap);
+    pc_plan_args_t a = pc_plan_args(raw, burst, sm, P.cap, P.hw_cap);
     pc_dac_clamp_args(DAC_CAPS, &a);
     pc_pipe_t p = pc_pipe_plan(raw, a.out_max, burst, a.limit_why);
     if (p.halvings && !P.halve) p.pipe = 0;
@@ -504,15 +521,16 @@ static uint32_t plan_set(uint32_t raw, uint32_t burst, bool fresh)
     uint32_t up_src = 0;                                  /* LOWRATE: the source's rate when the resampling stage makes the pipeline rate */
     {
         uint32_t from;
-        pc_pipe_t q = fix_plan(raw, pc_dac_fix_max(DAC_CAPS, P.sink, P.cap, P.hw_cap), p, &from);
+        pc_pipe_t q = fix_plan(raw, sm, pc_dac_fix_max(DAC_CAPS, sm, P.cap, P.hw_cap), p, &from);
         if (from) {
             if (up_prepare(from, q.pipe, fresh)) { p = q; up_src = from; }
             else printf("APP lowrate: no stage for %lu Hz\n", (unsigned long)from);
         }
     }
-    if (pc_dac_unsupported(DAC_CAPS, p.pipe, P.sink)) {   /* a rate the DAC cannot take and nothing fits (or no table block): refused as a failed open (the fail streak and the player's error path run) instead of a channel that retries every second in silence */
+    if (pc_dac_unsupported(DAC_CAPS, p.pipe, sm) || pc_sink_unsupported(P.sink, p.pipe)) {   /* a rate the DAC (the wired one, or the USB DAC: fix wave) cannot take and nothing fits (or no table block): refused as a failed open (the fail streak and the player's error path run) instead of a channel that retries every second in silence */
         printf("APP dac rate: source %lu Hz (pipeline %lu Hz) is not a rate the DAC takes (no resampling for it): source refused\n", (unsigned long)raw, (unsigned long)p.pipe);
         s_low_rate = raw; s_low_hard = false;             /* the source's rate (M4): the user knows the file, not the halved pipeline rate */
+        s_low_usb = pc_sink_converts(P.sink);
         p.pipe = 0;
     }
     if (!p.pipe) {
@@ -532,6 +550,25 @@ static uint32_t plan_set(uint32_t raw, uint32_t burst, bool fresh)
     plan_log();
     info_update();
     return p.pipe;
+}
+
+/* USB DAC fix wave (ruling 9): a mixer's rate the USB DAC lacks goes through the LOWRATE stage (never halved); its own rate otherwise (the stage off again).
+ * Returns the pipeline rate, 0 = nothing fits (refused). Only while the sink converts, or to turn the stage off after it: wired and Bluetooth never come here. */
+static uint32_t mixer_plan(uint32_t rate)
+{
+    const uint32_t t = pc_sink_mixer_rate(P.sink, rate);
+    if (t != rate && (!t || !P.sbuf || !up_prepare(rate, t, true))) {
+        printf("APP dac rate: mixer %lu Hz is not a rate the DAC takes (no resampling for it): source refused\n", (unsigned long)rate);
+        P.up_in = P.up_out = 0;
+        return 0;
+    }
+    P.up_in = t != rate ? rate : 0;
+    P.up_out = t != rate ? t : 0;
+    P.plan = (pc_pipe_t){ t, 0, PC_PIPE_NATIVE };
+    os_record(rate, P.plan, P.up_in, false);
+    plan_log();
+    info_update();
+    return t;
 }
 
 static void plan_mixer(uint32_t rate)   /* a mixer renders at the pipeline rate itself: never halved (CMD_MIXER takes only pc_mixer_rate_ok) */
@@ -554,9 +591,14 @@ static void plan_mixer(uint32_t rate)   /* a mixer renders at the pipeline rate 
  * a source that planned once (refused rates are odd ones above 48k, refused at their first plan); if it did, the source ends as an error. */
 static uint32_t replan(void)
 {
-    if (S.mix) return P.src;                              /* its own rate, never halved */
-    if (!S.h || !P.src) return s_rate > P.hw_cap ? P.hw_cap : s_rate;   /* idle: the next source plans; the channel comes back at a rate the clock takes */
-    uint32_t p = plan_set(P.src, P.burst, false);
+    uint32_t p;
+    if (S.mix) {
+        if (!pc_sink_converts(P.sink) && !P.up_in) return P.src;   /* its own rate, never halved */
+        p = mixer_plan(P.src);                                     /* fix wave: the USB DAC lacks it (the stage converts), or the stage goes off again */
+    } else {
+        if (!S.h || !P.src) return s_rate > P.hw_cap ? P.hw_cap : s_rate;   /* idle: the next source plans; the channel comes back at a rate the clock takes */
+        p = plan_set(P.src, P.burst, false);
+    }
     if (!p) {
         set_status(AUD_ERROR);
         emit(AUD_ERROR);
@@ -670,9 +712,30 @@ static void wired_reopen(void)
 }
 void audio_svc_wired_changed(void) { s_wired_dirty = true; }   /* plain byte in PSRAM: the task clears it BEFORE it reads the settings, so a later change is never lost */
 
+/* 裝置資訊頁 / console `dac load` (audio_svc_hpload): the headphone DC load on this task, between two blocks, so whatever is queued after it (play, next, stop, a rate
+ * switch, a sink) runs after it and never inside bsp_audio_hpload's mute / DAC down / measure / DAC up. The BSP leaves the DAC muted; the sound comes back only through
+ * audio_unmute (never under a sink), and only if it was unmuted before. No blocks are written meanwhile (normally 1-2 s; at most 6 s, see bsp_dac_hpload; the DAC is down and muted, the source waits where it is).
+ * Under a sink the 3.5 mm output is not the one in use: refused (AUD_ERR_HPLOAD_SINK), nothing touched. A failed DAC restart stays muted and marks the rate stale,
+ * so the next track's switch_rate programs the BSP (and the DAC) again even at the same rate. */
+typedef struct hpl_req { int inv; aud_hpload_t *out; esp_err_t err; SemaphoreHandle_t done; } hpl_req_t;
+static void hpload_run(hpl_req_t *q)
+{
+    if (s_sink) q->err = AUD_ERR_HPLOAD_SINK;
+    else {
+        const bool was_muted = bsp_audio_muted();
+        q->err = bsp_audio_hpload(q->inv, q->out->rc, q->out->ohm, q->out->flags);
+        if (q->err != ESP_OK && q->err != ESP_ERR_NOT_SUPPORTED) s_rate_stale = true;
+        if (!was_muted) { audio_unmute(); s_ramp_in = true; }   /* refused by the DAC unless it runs again: a failed restart stays muted */
+    }
+    xSemaphoreGive(q->done);   /* the caller's request is gone after this */
+}
+
 static void handle(cmd_t *c)
 {
     switch (c->type) {
+    case CMD_HPLOAD:
+        hpload_run(c->hpl);
+        break;
     case CMD_QUEUE: {
         next_t *n = c->next;
         if (!S.h || S.gen != n->after_gen || S.fading) {       /* the source it was to follow is gone: drop it */
@@ -796,6 +859,12 @@ static void handle(cmd_t *c)
                 break;
             }
             plan_mixer(rate);
+            if (pc_sink_converts(P.sink) && !(rate = mixer_plan(rate))) {   /* fix wave: the USB DAC lacks its rate and nothing fits */
+                set_status(AUD_ERROR);
+                emit(AUD_ERROR);
+                release_current();
+                break;
+            }
         } else {
             S.r = c->r;
             if (c->r_self) S.r.u = &S.r;
@@ -889,6 +958,11 @@ static void task(void *arg)
         int kind = S.mix ? PC_SRC_NOISE : (rbe == &pc_backend_mp3 || rbe == &pc_backend_flac || rbe == &backend_ogg || rbe == &backend_m4a || rbe == &pc_backend_wav || rbe == &pc_backend_aiff || rbe == &pc_backend_mpc || rbe == &pc_backend_tta || rbe == &pc_backend_hvl || rbe == &pc_backend_sid || rbe == &pc_backend_opl || rbe == &pc_backend_p8 || rbe == &pc_backend_ym || rbe == &pc_backend_adx || rbe == &pc_backend_vag || rbe == &pc_backend_brstm || rbe == &pc_backend_xmp) ? PC_SRC_MP3 : PC_SRC_CHIP;
         bool src_end = false, src_err = false;
         if (held) { memset(buf, 0, (size_t)frames * 2 * sizeof(float)); n = 0; }
+        else if (S.mix && P.up_in && P.up_out == s_rate) {   /* fix wave: a mixer through the LOWRATE stage (the USB DAC lacks its rate): its own frames in, the DAC rate out */
+            int got = S.mix(P.sbuf + 2 * P.up_carry, pc_up_want(P.up_carry, frames, P.up_in, s_rate), S.mix_u), nc = 0;
+            src_end = got <= 0; src_err = got < 0;
+            if (got > 0) { n = pc_up_run(P.up, P.sbuf, P.up_carry, got, buf, frames, &nc); P.up_carry = nc; }
+        }
         else if (S.mix) { n = S.mix(buf, frames, S.mix_u); src_end = n <= 0; src_err = n < 0; if (n < 0) n = 0; }
         else if (S.h) {
             uint32_t spd = __atomic_load_n(&X.speed_pct, __ATOMIC_RELAXED);
@@ -1087,6 +1161,7 @@ static void task(void *arg)
          * pc_rv_block: unity only with this sink snapshot and the remote flag; a block without a sink after a unity one ramps up from 0 */
         aud_sink_fn sink = s_sink;
         pc_rv_block_t bg = pc_rv_block(sink != NULL, __atomic_load_n(&s_remote, __ATOMIC_SEQ_CST) != NULL, S.paused, unity_prev, gain, s_target_gain);
+        s_blk_hot = bg.unity || unity_prev || sink != s_blk_sink; s_blk_sink = sink;   /* USB DAC plan, ruling 4b: this block at unity, or the first after one (it starts from unity; unity_prev is still the previous block's here), or (fix wave) the first block to another sink: it starts from the old output's gain (the FakePod jack's unity, a louder headset). usb_dac_sink writes silence */
         gain = bg.start;
         unity_prev = bg.unity;
         float target = bg.target;
@@ -1108,7 +1183,7 @@ static void task(void *arg)
         if (sfx_rt.post) sfx_mix(buf, frames, brate, sfx_rt.gain);   /* paused: the toy sound after the gain, at the device volume times the sleep fade (above) */
         /* hires T5: the plan follows this block's sink snapshot (no second read). The sink cleared: back to the wired plan before the I2S returns;
          * this block, made at the sink's rate, is then not written (below: brate != s_rate). */
-        if (!sink && P.sink) { P.sink = false; switch_rate(replan()); info_update(); }
+        if (!sink && P.sink) { P.sink = NULL; switch_rate(replan()); info_update(); }
         if (s_wired_dirty && !sink) { s_wired_dirty = false; wired_reopen(); }   /* BTAUDIO: a wired setting changed while playing: re-plan, one brief mute */
         /* output: the snapshot above. Conversion only where its result is used. blk_max_us ends just before the sink call / the I2S write
          * (the wired number still includes the float -> integer conversion; the time of a reinit try is taken out of it; a dropped block still counts its decode time). */
@@ -1127,7 +1202,11 @@ static void task(void *arg)
                 P.t_reinit = 0;                             /* the first block without a sink tries at once */
                 printf("APP audio i2s released\n");
             }
-            if (!P.sink) { P.sink = true; switch_rate(replan()); info_update(); }   /* the sink came: its plan from the next block (the I2S is released: no clock change) */
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);       /* USB DAC plan Task 4: the sink's rates, read after this block's snapshot (set_sink stored them before the sink) */
+            const pc_dac_caps_t *rates = __atomic_load_n(&s_sink_rates, __ATOMIC_RELAXED);
+            const uint32_t gen = __atomic_load_n(&s_sink_gen, __ATOMIC_RELAXED);
+            if (!rates) rates = &pc_dac_caps_sink48;
+            if (P.sink != rates || P.sink_gen != gen) { P.sink = rates; P.sink_gen = gen; switch_rate(replan()); info_update(); }   /* the sink came, or another sink with other rates (USB DAC <-> headset): its plan from the next block (the I2S is released: no clock change) */
         } else {
             bool back = false;
             int64_t back_ms = 0;
@@ -1514,8 +1593,13 @@ int audio_svc_next_track(int track)
     return send(&c) ? 0 : -1;
 }
 
-void audio_svc_set_sink(aud_sink_fn fn)
+void audio_svc_set_sink(aud_sink_fn fn, const pc_dac_caps_t *rates)
 {
+    if (fn) {                                     /* USB DAC plan Task 4: the rates first, then the sink (the audio task reads them after its snapshot) */
+        __atomic_store_n(&s_sink_rates, rates ? rates : &pc_dac_caps_sink48, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&s_sink_gen, 1, __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_RELEASE);
+    }
 #ifdef BSP_DAC_CS43131   /* DACFS: the wired path is unity (the DAC's volume does it), a sink gets the device volume as before. Becoming a sink: the volume first, then the sink; leaving it: the sink first, then unity
                          * (a block in between is quieter, never louder); one critical section keeps it against audio_svc_set_volume on another task (M2) */
     portENTER_CRITICAL(&s_mux);
@@ -1537,6 +1621,25 @@ void audio_svc_pause(bool pause)
     cmd_t c = { .type = CMD_PAUSE, .fade = pause };
     send(&c);
 }
+
+esp_err_t audio_svc_hpload(int inv, aud_hpload_t *out)
+{
+    for (int ch = 0; ch < 2; ch++) { out->rc[ch] = PC_CS_ESTATE; out->ohm[ch] = 0; out->flags[ch] = 0; }
+    if (!s_cmd) {                                         /* no audio task yet: nothing plays, the caller's task measures */
+        const bool was_muted = bsp_audio_muted();
+        const esp_err_t e = bsp_audio_hpload(inv, out->rc, out->ohm, out->flags);
+        if (!was_muted) bsp_audio_mute(false);
+        return e;
+    }
+    hpl_req_t q = { .inv = inv, .out = out, .err = ESP_FAIL, .done = xSemaphoreCreateBinary() };
+    if (!q.done) return AUD_ERR_HPLOAD_BUSY;                                                                   /* nothing touched */
+    cmd_t c = { .type = CMD_HPLOAD, .hpl = &q };
+    if (xQueueSend(s_cmd, &c, pdMS_TO_TICKS(200)) != pdTRUE) { vSemaphoreDelete(q.done); return AUD_ERR_HPLOAD_BUSY; }   /* the queue full: nothing touched */
+    xSemaphoreTake(q.done, portMAX_DELAY);                /* the audio task takes a command every block: it comes */
+    vSemaphoreDelete(q.done);
+    return q.err;
+}
+bool audio_svc_sink_on(void) { return s_sink != NULL; }
 
 void audio_svc_stop(bool fade)
 {
@@ -1580,6 +1683,7 @@ void audio_svc_set_volume(int vol)
 
 void audio_svc_set_remote_volume(aud_remote_vol_fn fn) { __atomic_store_n(&s_remote, fn, __ATOMIC_SEQ_CST); }
 int audio_svc_volume_last(void) { return s_vol_last; }
+bool audio_svc_block_hot(void) { return s_blk_hot; }
 
 void audio_svc_volume_hold(int cap)
 {

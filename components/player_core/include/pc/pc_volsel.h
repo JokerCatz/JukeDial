@@ -2,7 +2,7 @@
 #pragma once
 /* One volume per output (replaces the 2026-11-14 "one volume" ruling). Pure: no I/O, no state of its own.
  * Outputs: WIRED (the 3.5 mm out; also what speaker mode and Auracast listening play through), BT (Bluetooth headphones, one value per
- * headset address), CAST (the Auracast broadcast: it keeps the wired value, as before the split).
+ * headset address), CAST (the Auracast broadcast: it keeps the wired value, as before the split), USB (the USB DAC: its own value).
  * The headsets' values live in one bounded text ("aabbccddeeff:40,112233445566:33", most recently used first, at most PC_VOLSEL_MAX
  * entries: Bluedroid's own bond table holds 15). A headset that is not in the text starts at PC_VOLSEL_BT_DEFAULT (about one third). */
 #include <stdbool.h>
@@ -13,14 +13,15 @@ extern "C" {
 #endif
 
 #define PC_VOLSEL_BT_DEFAULT 33
+#define PC_VOLSEL_USB_DEFAULT 33
 #define PC_VOLSEL_SPK_DEFAULT 60        /* the wired jack in Bluetooth speaker mode: the phone has its own volume in front of ours, so this starts higher than an ordinary wired listen */
 #define PC_VOLSEL_MAX 15
 #define PC_VOLSEL_TEXT 256              /* 15 entries of at most 16 characters and their commas, the NUL: fits one settings value (pc_kv_t.val) */
 
 /* SPEAKER: the jack while the device is in Bluetooth speaker mode (phone -> device -> jack) or Auracast listening mode (a broadcast -> device -> jack): its own stored value */
-typedef enum { PC_VOUT_WIRED, PC_VOUT_BT, PC_VOUT_CAST, PC_VOUT_SPEAKER } pc_vout_t;
+typedef enum { PC_VOUT_WIRED, PC_VOUT_BT, PC_VOUT_CAST, PC_VOUT_SPEAKER, PC_VOUT_USB } pc_vout_t;
 
-static inline bool pc_volsel_is_wired_value(pc_vout_t out) { return out == PC_VOUT_WIRED || out == PC_VOUT_CAST; }   /* CAST shares the wired value; SPEAKER has its own */
+static inline bool pc_volsel_is_wired_value(pc_vout_t out) { return out == PC_VOUT_WIRED || out == PC_VOUT_CAST; }   /* CAST shares the wired value; SPEAKER and USB have their own */
 
 /* a stored or default value inside [0, max] (max itself held to 0..100) */
 int pc_volsel_clamp(int v, int max);
@@ -28,6 +29,8 @@ int pc_volsel_clamp(int v, int max);
 int pc_volsel_wired(int stored, int max);
 /* the jack's value in speaker mode: stored (< 0: nothing stored -> PC_VOLSEL_SPK_DEFAULT), clamped */
 int pc_volsel_spk(int stored, int max);
+/* the USB DAC's value: stored (< 0: nothing stored -> PC_VOLSEL_USB_DEFAULT), clamped */
+int pc_volsel_usb(int stored, int max);
 /* the headset's value: its entry in `list` (NULL or no entry -> PC_VOLSEL_BT_DEFAULT), clamped */
 int pc_volsel_bt(const char *list, const uint8_t bda[6], int max);
 /* store `vol` for the headset: its entry moves to the front, the least recently used entry beyond PC_VOLSEL_MAX (or beyond cap) is dropped.
@@ -38,7 +41,7 @@ bool pc_volsel_bt_touch(char *list, size_t cap, const uint8_t bda[6]);
 /* the headset was forgotten: its entry goes. true: the text changed */
 bool pc_volsel_bt_del(char *list, const uint8_t bda[6]);
 int  pc_volsel_bt_count(const char *list);
-/* "wired", "bt:aabbccddeeff", "cast", "speaker" (out: at least 16 bytes) */
+/* "wired", "bt:aabbccddeeff", "cast", "speaker", "usb" (out: at least 16 bytes) */
 const char *pc_volsel_name(pc_vout_t out, const uint8_t bda[6], char *buf, size_t cap);
 
 /* ---- the change of output ----

@@ -3,7 +3,9 @@
  * the knob hook is kept for sim_knob(). Signatures come from the real bsp headers. */
 #include <stdio.h>
 #include <stdlib.h>
+#include "bsp/bsp_audio.h"
 #include "bsp/bsp_display.h"
+#include "bsp/bsp_geom.h"
 #include "bsp/bsp_haptic.h"
 #include "bsp/bsp_knob.h"
 #include "sim.h"
@@ -73,6 +75,12 @@ bool bsp_audio_burst_window(uint32_t *min_ms, bool *valid) { (void)min_ms; (void
 uint8_t bsp_audio_bits(void) { return 0; }   /* the sim has no channel: the status shows the settings' width */
 esp_err_t bsp_audio_write24(const uint8_t *packed, size_t frames, size_t *written_frames, uint32_t timeout_ms) { (void)packed; (void)frames; (void)written_frames; (void)timeout_ms; return ESP_OK; }
 void bsp_audio_dump(void) { printf("APP dac none (simulator)\n"); }
+esp_err_t bsp_audio_hpload(int inv, int rc[2], uint16_t ohm[2], uint8_t flags[2])   /* the square panel (make sim-fp): a fixed 17 ohm pair for the device info page; the round one has no CS43131 */
+{
+    (void)inv;
+    for (int ch = 0; ch < 2; ch++) { rc[ch] = BSP_LCD_ROUND ? -1 : 0; ohm[ch] = BSP_LCD_ROUND ? 0 : 17 * 8; flags[ch] = 0; }
+    return BSP_LCD_ROUND ? ESP_ERR_NOT_SUPPORTED : ESP_OK;
+}
 
 /* The tuner's microphone (bsp_mic.h): the simulator has none. A synthetic source instead (console `simtone <Hz> [cents]`, `simtone noise [amp]`, `simtone off`):
  * the samples that "arrived" are counted from the virtual clock at 16 kHz (as the PDM DMA fills), so a poll returns what has passed since the last one, at most

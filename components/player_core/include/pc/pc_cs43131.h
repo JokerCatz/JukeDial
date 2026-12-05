@@ -24,7 +24,7 @@ extern "C" {
 #define PC_CS_CLASSH_HV     0x1E   /* HV_EN = 1 (+/-3.0 V rails; the chip's reset value): the 1.73 V drive only */
 #define PC_CS_XTAL_IBIAS    0x04   /* XTAL_IBIAS (12.5 uA, the reset value): try 0x06 then 0x02 if the crystal does not start (notes 5.1) */
 
-enum { PC_CS_OK = 0, PC_CS_EIO = -1, PC_CS_EID = -2, PC_CS_EXTAL = -3, PC_CS_ERATE = -4, PC_CS_ESTATE = -5, PC_CS_EPLL = -7, PC_CS_EVOL = -8, PC_CS_ERESET = -9 };   /* EPLL is no longer returned: no lock = the crystal + note PC_CS_NOTE_PLL; ERESET: the chip lost its registers (state PROBED) */
+enum { PC_CS_OK = 0, PC_CS_EIO = -1, PC_CS_EID = -2, PC_CS_EXTAL = -3, PC_CS_ERATE = -4, PC_CS_ESTATE = -5, PC_CS_EPLL = -7, PC_CS_EVOL = -8, PC_CS_ERESET = -9, PC_CS_ELOAD = -10 };   /* EPLL is no longer returned: no lock = the crystal + note PC_CS_NOTE_PLL; ERESET: the chip lost its registers (state PROBED) */
 enum { PC_CS_NOTE_NONE = 0, PC_CS_NOTE_PLL = 1 };
 enum { PC_CS_OFF = 0, PC_CS_PROBED, PC_CS_READY, PC_CS_RUNNING };   /* READY: crystal on, headphone amp and serial port powered down (standby) */
 
@@ -54,6 +54,11 @@ typedef struct {
     bool pll_bad;      /* the PLL did not lock once: the crystal is used for every rate from then on (this boot) */
     uint8_t note;      /* PC_CS_NOTE_*: something the user should be told once (bsp_dac takes and clears it) */
     bool want_unmute;  /* the caller asked for sound: honoured as soon as the volume is above 0 and verified */
+    uint8_t hpl_seen[3]; uint16_t hpl_ms[3];   /* HPLOAD trace of the last pc_cs_hpload_dc: INT_STATUS_4 bits and the wait in ms for ON / DC / OFF */
+    uint8_t hpl_det_ctl, hpl_det_st;           /* HPLOAD trace: HP detect control and status read at its start (det_ctl is also what the inverted run restores) */
+    uint8_t hpl_dc1, hpl_dc2;                  /* HPLOAD trace: the raw DC result registers, read whenever DC done showed (also with a fail bit such as out of range) */
+    uint8_t hpl_inv;                           /* the inverted retry (pc_hpl_want_inverted): the detect polarity flipped against the one in use, no debounce, during
+                                                * the measurement only; restored after */
 } pc_cs_t;
 
 int  pc_cs_rate_code(uint32_t rate);                       /* ASP_SPRATE code (DS 7.1.7 p.114) for 32 / 44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 / 384 kHz, -1 for anything else (below 32 kHz the part has no code) */
@@ -76,6 +81,11 @@ int  pc_cs_stop(pc_cs_t *c);                               /* mute, wait the sof
 int  pc_cs_mute(pc_cs_t *c, bool mute);                    /* PCM mute bits; unmuting is refused (PC_CS_ESTATE) unless RUNNING, and stays muted (OK) while vol is 0 or not verified */
 int  pc_cs_serial_errors(pc_cs_t *c);                      /* RUNNING: the ASP error bits (0x78 mask: NOLRCK / EARLY / LATE / ERROR) since the last read, -1 on a failed read, 0 otherwise */
 int  pc_cs_headphone(pc_cs_t *c);                          /* 1 plugged, 0 out, -1 not decided yet (the chip's debounce is running) or a read failed */
+/* HPLOAD: the DC resistance of the headphone on channel ch (0 left, 1 right) in 1/8 ohm (DS 7.5.16: STAT_0[2:0] is the fraction; range 8-1200 ohm, +-10 % +-1 ohm), by the
+ * chip's load measurement (DS 4.5.2). Only while READY (paused: amp down, clock on). Each of its three steps waits 1 s at most: 3 s worst case, 2 s when the block never
+ * answers. PC_CS_ELOAD: no result, *flags = the INT_STATUS_4 bits seen (0x80 no DC, 0x40 unplugged, 0x10 out of range; 0 = no answer). Always ends with the block off and
+ * its interrupts masked. */
+int  pc_cs_hpload_dc(pc_cs_t *c, int ch, uint16_t *ohm_x8, uint8_t *flags);
 #ifdef __cplusplus
 }
 #endif

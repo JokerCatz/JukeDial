@@ -3,11 +3,14 @@
  * console, soak log, guard, the radio memory test. Services are the fakes in fake_*.c. Called once, after the display exists. */
 #include <stdio.h>
 #include <string.h>
+#include "devinfo.h"
 #include "diag_svc.h"
 #include "audio_svc.h"
 #include "speed_svc.h"
 #include "album_svc.h"
 #include "bt_svc.h"
+#include "usb_dac.h"
+#include "out_pick.h"
 #include "cfg.h"
 #include "clock_svc.h"
 #include "timers_svc.h"
@@ -129,6 +132,7 @@ void sim_boot(lv_display_t *disp)
     audio_svc_set_volume(app_volume());
     speed_svc_init();                   /* Track B: the stored speed and crossfade go to the audio service */
     power_svc_start();
+    devinfo_boot_read();                /* app_main.c: the running image's length, read once at boot */
     lv_indev_t *touch = sim_input_start(disp);
     font_init();
     if (!font_has_cjk()) printf("SIM warn no CJK font\n");
@@ -144,6 +148,7 @@ void sim_boot(lv_display_t *disp)
     sleep_timer_start();
     diag_start(0);
     wifi_svc_init();
+    usb_dac_start(out_pick_usb_post);                  /* the USB DAC fake (app_main.c order: before bt_svc_start); plug / unplug go to out_pick */
     bt_svc_start();
     ui_volume_hook = audio_svc_set_volume;
     usb_mode_watch_start();

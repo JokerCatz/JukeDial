@@ -20,6 +20,8 @@
 #include "player_ctl.h"
 #include "sim.h"
 #include "vol_out.h"
+#include "out_pick.h"
+#include "bt_remote.h"
 #include "ui/font.h"
 #include "ui/ui.h"
 
@@ -175,23 +177,27 @@ bool fake_bt_cmd(const char *arg)
     if (!strcmp(arg, "pair off")) { s_pair = false; return true; }   /* the prompt ends elsewhere (the phone gave up, a second screen answered) */
     /* BTVOL: "simbt hp a|b": that fake headset is connected and its stream runs (the board: ui_hp_stream(1) -> vol_out_switch); "simbt hp off": the
      * stream stops / the headset goes (ui_hp_stream(0)); "simbt hpkey <n>": the headset's own volume key reports n (bt_remote.c follow());
-     * "simbt hpforget a|b": unpaired (bt_svc_forget_all per device); "simbt cast 1|0": the Auracast broadcast takes / gives back the output */
+     * "simbt hpforget a|b": unpaired (bt_svc_forget_all per device); "simbt cast 1|0": the Auracast broadcast takes / gives back the output.
+     * The headset goes through out_pick_bt as the board's ui_hp_stream does, so the arbitration with the USB DAC is the real one; "simbt hp suspend": its
+     * stream stops while it stays connected */
     if (!strncmp(arg, "hp ", 3) && (!strcmp(arg + 3, "a") || !strcmp(arg + 3, "b"))) {
         const bt_dev_t *d = &k_devs[arg[3] - 'a'];
         s_mode = BT_MODE_HEADPHONES; s_scanned = true;
         snprintf(s_peer, sizeof s_peer, "%s", d->name);
         memcpy(s_hp, d->bda, 6);
-        vol_out_switch(PC_VOUT_BT, s_hp, fake_sink);
+        out_pick_bt(true, true, s_hp, fake_sink);              /* the board's ui_hp_stream(1): the arbitration with the USB DAC (out_pick.c), then vol_out_switch */
         return true;
     }
-    if (!strcmp(arg, "hp off")) { s_peer[0] = 0; vol_out_switch(PC_VOUT_WIRED, NULL, NULL); return true; }
+    if (!strcmp(arg, "hp off")) { s_peer[0] = 0; out_pick_bt(false, false, s_hp, NULL); return true; }
+    if (!strcmp(arg, "hp suspend")) { out_pick_bt(false, true, s_hp, NULL); return true; }   /* the stream stops, the headset stays connected (the board: ui_hp_stream(0) with s_hp_connected); "simbt hp a" again = it starts again */
     if (!strncmp(arg, "hpkey ", 6)) {
         const int c = vol_out_set_headset(s_hp, atoi(arg + 6));
         if (vol_out_is_bt()) { audio_svc_set_volume(c); if (ui_screen_on()) ui_volume_shown(c); }
         return true;
     }
     if (!strncmp(arg, "hpforget ", 9) && (!strcmp(arg + 9, "a") || !strcmp(arg + 9, "b"))) { vol_out_forget(k_devs[arg[9] - 'a'].bda); return true; }
-    if (!strcmp(arg, "cast 1") || !strcmp(arg, "cast 0")) { vol_out_switch(arg[5] == '1' ? PC_VOUT_CAST : PC_VOUT_WIRED, NULL, arg[5] == '1' ? fake_sink : NULL); return true; }
+    if (!strcmp(arg, "cast 1")) { vol_out_switch(PC_VOUT_CAST, NULL, fake_sink, &pc_dac_caps_sink48); return true; }   /* the board's ui_cast_sink: on = the broadcast takes the output directly */
+    if (!strcmp(arg, "cast 0")) { out_pick_cast_end(); return true; }                                /* off = out_pick_cast_end (the USB DAC if plugged meanwhile) */
     if (!strcmp(arg, "stop") && s_streaming) { stop_stream(); printf("APP bt stream stop\n"); return true; }
     return false;
 }
@@ -323,3 +329,5 @@ bool bt_svc_lean_cast_on(void) { return s_lean_on; }
 const char *bt_svc_cast_name(void) { return "JukeDial"; }
 void bt_svc_test_bypass(bool on) { (void)on; }
 bool bt_svc_wifi_ok(void) { return false; }
+
+void bt_remote_output_back(void) {}                  /* bt_remote.c is not in the simulator (no AVRCP): nothing to re-apply */

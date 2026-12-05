@@ -59,3 +59,4 @@ python3 tools/simtools/leak_cycles.py gs:20 --port sim --every 1 --warm 70   # G
 python3 tools/simtools/leak_cycles.py btaudio:20 --port sim --every 1 --warm 10   # BTAUDIO: the Bluetooth audio page, the Wired output page and the details page's output block
 sim/tree_root.sh .local/sim/tree_root && python3 tools/simtools/leak_cycles.py tree:20 --port sim --every 1 --warm 10 --root .local/sim/tree_root   # LIBTREE: the song tree, paged levels, up flicks
 python3 tools/simtools/leak_cycles.py cardtest:20 --port sim --every 1 --warm 10   # 記憶卡診斷: the card diagnostics page (raw read, file test, Back mid-test, help)
+python3 tools/simtools/leak_cycles.py devinfo:20 --port sim --every 1 --warm 20   # 裝置資訊頁 (warm 20: lv_bytes steps up once, about 3 KB, around the 11th cycle, then stays): the device info page (refreshes, the background read, Card diagnostics and back, help, from the details page)

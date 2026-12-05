@@ -46,6 +46,7 @@
 #include "ui/font.h"
 #include "ui/ui.h"
 #include "ui/ui_ring.h"
+#include "usb_dac.h"
 
 #define MAGIC 0x5553424Du                     /* "USBM" */
 static RTC_NOINIT_ATTR uint32_t s_req;
@@ -409,6 +410,7 @@ static void watch(lv_timer_t *t)
 {
     (void)t;
     bool dbg = usb_serial_jtag_is_connected();
+    if (usb_dac_present()) pc_plug_hold(&s_plug);   /* USB DAC fix wave (ruling 10): a powered splitter with the DAC in it is power on the OTG side, not a computer: no ask */
     if (pc_plug_tick(&s_plug, power_svc_state() == PC_PWR_USB, dbg)) {
         printf("APP usb side=otg: asking\n");
         if (ui_top() != &scr_usb_ask) ui_push(&scr_usb_ask, NULL);

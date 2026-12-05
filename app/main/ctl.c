@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <string.h>
 #include "cJSON.h"
+#include "devinfo.h"
 #include "esp_heap_caps.h"
 #include "pc/pc_kv.h"
 #include "pc/pc_radio.h"
@@ -71,17 +72,23 @@ static void status(cJSON *r)
         snprintf(fxs, sizeof fxs, "%d on", fx_on_count());
         cJSON_AddStringToObject(r, "fx", fxs);
     }
-    cJSON_AddNumberToObject(r, "bt_mode", bt_svc_mode());
-    cJSON_AddStringToObject(r, "bt", bt_svc_mode_label(bt_svc_mode()));
-    cJSON_AddStringToObject(r, "bt_codec", bt_svc_codec());
+    devinfo_bt_t bt;                                            /* the values come from the device info reader (devinfo.h), the field names and order are the web tool's protocol */
+    devinfo_bt(&bt);
+    cJSON_AddNumberToObject(r, "bt_mode", bt.mode);
+    cJSON_AddStringToObject(r, "bt", bt.mode_label);
+    cJSON_AddStringToObject(r, "bt_codec", bt.codec);
     cJSON_AddStringToObject(r, "codecs", ctl_codecs());       /* the build: codecs=ldac,aptxhd,aptx,aac,sbc (default image) or aac,sbc (make build-stock) */
-    cJSON_AddBoolToObject(r, "wifi", wifi_svc_connected());
-    cJSON_AddStringToObject(r, "ip", wifi_svc_ip());
-    cJSON_AddNumberToObject(r, "rssi", wifi_svc_rssi());
+    devinfo_wifi_t w;
+    devinfo_wifi(&w);
+    cJSON_AddBoolToObject(r, "wifi", w.up);
+    cJSON_AddStringToObject(r, "ip", w.ip);
+    cJSON_AddNumberToObject(r, "rssi", w.rssi);
     cJSON_AddNumberToObject(r, "volume", app_volume());
-    cJSON_AddNumberToObject(r, "internal_free", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-    cJSON_AddNumberToObject(r, "internal_min", (double)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
-    cJSON_AddNumberToObject(r, "psram_free", (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    devinfo_mem_t m;
+    devinfo_mem(&m);
+    cJSON_AddNumberToObject(r, "internal_free", (double)m.int_free);
+    cJSON_AddNumberToObject(r, "internal_min", (double)m.int_min);
+    cJSON_AddNumberToObject(r, "psram_free", (double)m.psram_free);
 }
 
 /* web font builder (spec 2026-11-15-web-tool.md section 6): the characters the library needs, sorted by code point, a chunk of up to FC_CHUNK per call:

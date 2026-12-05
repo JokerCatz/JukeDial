@@ -20,3 +20,4 @@ pc_power_t power_svc_state(void)
 #endif
 int power_svc_batt_pct(void) { int b = sim_state_int("batt", -1); return BSP_HAS_PMU && b >= 0 ? (b > 100 ? 100 : b) : -1; }
 bool power_svc_charging(void) { return BSP_HAS_PMU && sim_state_int("charging", 0) == 1; }
+int power_svc_batt_mv(void) { return BSP_HAS_PMU && sim_state_int("batt", -1) >= 0 ? 3870 : -1; }   /* devinfo: a fixed cell voltage where a gauge answers a percentage */

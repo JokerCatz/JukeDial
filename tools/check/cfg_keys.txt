@@ -124,6 +124,7 @@ vol_step
 volume
 volume_max
 volume_spk
+volume_usb
 wifi_allow
 xfade_s
 

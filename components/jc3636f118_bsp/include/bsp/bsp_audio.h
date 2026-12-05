@@ -58,6 +58,7 @@ bool      bsp_audio_burst_active(void);
 uint32_t  bsp_audio_burst_wr_err(void);
 bool      bsp_audio_burst_window(uint32_t *min_ms, bool *valid);
 bool      bsp_audio_is_init(void);
+bool      bsp_audio_muted(void);         /* the output as the last bsp_audio_mute left it (HPLOAD: the audio task gives back only an unmute it had) */
 /* F2: the headphone-detect verdict of the DAC (the FakePod's CS43131 senses the jack itself): 1 plugged, 0 out, -1 unknown / no such part (the round board's PCM5102A cannot tell). `dac` console command. */
 int  bsp_audio_headphone(void);
 /* DACFS (FakePod only): the DAC's own volume register is the volume of the wired path (the digital stage passes unity there). vol 0..100, 0 = mute; kept until the DAC
@@ -73,3 +74,8 @@ int  bsp_audio_dac_drive(void);        /* FakePod: the output drive the DAC's re
 bool bsp_audio_dac_cfg_pending(void);  /* FakePod: a DAC option changed and the chip still runs the old one (applied at the next start) */
 int  bsp_audio_dac_drive_set(void);    /* FakePod: the drive the chip was last configured for; -1 round board */
 void bsp_audio_dump(void);
+/* HPLOAD (FakePod): the DC load of both headphone channels, rc / ohm (1/8 ohm) / flags per channel as pc_cs_hpload_dc gives them (pc_hpl_classify reads them). The audio
+ * task calls it (audio_svc_hpload), paused or idle: this mutes, takes the DAC down, measures (inv: the headphone detect polarity flipped meanwhile), brings it back at the running
+ * rate and ENDS MUTED (the caller unmutes). ESP_OK; the DAC restart's error (the next set_rate starts it again); ESP_ERR_INVALID_STATE: the DAC is not up;
+ * ESP_ERR_NOT_SUPPORTED on the round board (PCM5102A). Normally about 1-2 s, 6 s at most (bsp_dac_hpload). */
+esp_err_t bsp_audio_hpload(int inv, int rc[2], uint16_t ohm[2], uint8_t flags[2]);

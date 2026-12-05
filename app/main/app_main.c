@@ -38,11 +38,14 @@
 #include "soak_log.h"
 #include "diag_svc.h"
 #include "bt_svc.h"
+#include "usb_dac.h"
+#include "out_pick.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 #include "esp_system.h"
 #include "psram_alloc.h"
 #include "memlog.h"
+#include "devinfo.h"
 #include "lowmem.h"
 #include "power_svc.h"
 #include "power_pol.h"
@@ -146,11 +149,13 @@ void app_main(void)
     uint8_t hst = 0;
     esp_err_t eh = ei == ESP_OK ? bsp_haptic_init(&hst) : ei;
     printf("APP hw i2c=%s display=%s haptic=%s\n", esp_err_to_name(ei), esp_err_to_name(ed), esp_err_to_name(eh));
+    devinfo_boot_note(DI_BOOT_HAPTIC, eh);   /* the device info page shows what boot found, without asking the bus again */
+    devinfo_boot_read();                     /* the running image's length: a flash read, so here on the main task (internal stack), never from the page */
     memlog("display");
     memlog_step("display");
     if (ed == ESP_OK && bsp_display_lock(-1)) {
         lv_indev_t *touch = NULL;
-        bsp_touch_start(disp, &touch);
+        devinfo_boot_note(DI_BOOT_TOUCH, bsp_touch_start(disp, &touch));
         memlog_step("touch");
         bsp_knob_start(disp, false, NULL);
         memlog_step("knob");
@@ -191,6 +196,12 @@ void app_main(void)
         wifi_svc_init();                       /* radio stays off until asked */
         memlog_step("wifi_init");
         guard_bt_reset_apply(g_sd_ok);         /* an abnormal restart or the safe mode: the stored Bluetooth mode goes back to off first */
+        {   /* the USB DAC (the dongle DAC) on the OTG side: USB host + its tasks; plug / unplug go to out_pick (the last connected of it and the headset plays).
+             * Plugged at boot: the attach's ui_async waits for the display lock held here, so it is applied once the boot is done (out_pick.c) */
+            esp_err_t eu = usb_dac_start(out_pick_usb_post);
+            if (eu != ESP_OK) printf("APP usbdac start rc=%s\n", esp_err_to_name(eu));
+        }
+        memlog_step("usb_dac");
         bt_svc_start();                        /* the stored Bluetooth mode (spec bluetooth 4.1) */
         memlog_step("bt_start");
         ui_volume_hook = audio_svc_set_volume;

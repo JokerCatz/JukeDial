@@ -160,7 +160,7 @@ void sim_exec(const char *line)
     else if (!strncmp(c, "simvoices ", 10)) printf(fake_audio_voices_set(c + 10) ? "SIM voices %s\n" : "SIM voices unknown %s\n", c + 10);   /* fake per-voice levels: off|nes|gb|spc|one|max */
     else if (!strcmp(c, "simthumbgate")) fake_thumb_gate();   /* the cover write gate now (live / published generations) */
     else if (!strncmp(c, "simaudiorate ", 13)) { unsigned hz = 0, burst = 0; int n = -1; int k = sscanf(c + 13, "%u %d %u", &hz, &n, &burst); bool ok = k >= 2 && fake_audio_rate_next(hz, n, burst); if (ok) printf("SIM audiorate %u %d\n", hz, n); else printf("SIM audiorate bad\n"); }   /* the next n decoder sources report hz and the optional burst (frames of its largest read; default 0) */
-    else if (!strncmp(c, "simsink ", 8)) { if (!strcmp(c + 8, "1") || !strcmp(c + 8, "0")) { fake_audio_sink(c[8] == '1'); printf("SIM sink %c\n", c[8]); } else printf("SIM sink bad\n"); }   /* the fake's sink flag: the plan for a sink (48k) */
+    else if (!strncmp(c, "simsink ", 8)) { if (!strcmp(c + 8, "1") || !strcmp(c + 8, "0")) { fake_audio_sink(c[8] == '1' ? &pc_dac_caps_sink48 : NULL); printf("SIM sink %c\n", c[8]); } else printf("SIM sink bad\n"); }   /* the fake's sink flag: the plan for a sink (48k) */
     else if (!strncmp(c, "simhw ", 6)) printf(fake_audio_hw((uint32_t)strtoul(c + 6, NULL, 10)) ? "SIM hw %s\n" : "SIM hw bad %s\n", c + 6);   /* the fake DAC clock ceiling (hw_cap): the rate test faults when it drops */
     else if (!strncmp(c, "simdac ", 7)) printf(fake_audio_dac(c + 7) ? "SIM dac %s\n" : "SIM dac bad %s\n", c + 7);   /* the rate test's fake DAC: the listener's ceiling, the rate that underruns, off */
     else if (!strncmp(c, "simaudiolen ", 12)) { int ms = 0, n = -1; bool ok = sscanf(c + 12, "%d %d", &ms, &n) == 2 && fake_audio_len_next(ms, n); printf(ok ? "SIM audiolen %d %d\n" : "SIM audiolen bad\n", ms, n); }   /* the next n decoder sources are ms long */
@@ -168,6 +168,7 @@ void sim_exec(const char *line)
     else if (!strncmp(c, "simradio ", 9)) printf(fake_radio_cmd(c + 9) ? "SIM radio %s\n" : "SIM radio refused %s\n", c + 9);   /* giveup: the board's give-up (stop + message) */
     else if (sscanf(c, "simtaskhold %d", &a) == 1) { sim_tasks_hold = a != 0; printf("SIM taskhold %d\n", sim_tasks_hold); }   /* queued task bodies wait while 1 */
     else if (!strncmp(c, "ext ", 4)) { if (!fake_ext_cmd(c + 4)) printf("SIM ext refused %s\n", c + 4); }   /* --mode ext: the external mode's keys and config */
+    else if (!strncmp(c, "simusb ", 7) && !strcmp(g_sim_mode, "player") && (!strncmp(c + 7, "plug", 4) || !strcmp(c + 7, "unplug") || !strncmp(c + 7, "failrate ", 9))) { if (!fake_usb_dac_cmd(c + 7)) printf("SIM usb refused %s\n", c + 7); }   /* the player boot: the USB DAC (小尾巴) is plugged / goes */
     else if (!strncmp(c, "simusb ", 7)) { if (!fake_usb_cmd(c + 7)) printf("SIM usb refused %s\n", c + 7); }   /* --mode usb: the computer mounts / ejects the drive */
     else if (!strcmp(c, "simsd") || !strncmp(c, "simsd ", 6)) { if (!fake_sd_cmd(c[5] ? c + 6 : "")) printf("SIM sd refused %s\n", c); }   /* the card under the card format (fake_sd.c) */
     else if (!strcmp(c, "simunderrun")) { fake_audio_underrun(); printf("SIM underrun\n"); }

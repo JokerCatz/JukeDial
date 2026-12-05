@@ -44,6 +44,7 @@ extern const ui_screen_t scr_wiredout;   /* Wired output (BTAUDIO): the wired ce
 extern const ui_screen_t scr_timeset;    /* Set time: year / month / day / hour / minute axis rows + Apply, the live clock on top; from Settings > System and the clock menu; name "timeset" (scr_timeset.c) */
 void timeset_cmd(const char *args);        /* console "timeset [open | key year|month|day|hour|min|apply | draft]" */
 void wired_cmd(const char *args);          /* console "wired [open | rows | key dacmax|dachard|slot|hpf|fs|amute]" */
+extern const ui_screen_t scr_devinfo;    /* 裝置資訊頁 (2026-12-06): arg NULL; read-only, the readers of devinfo.h, the headphone measurement (FakePod) */
 extern const ui_screen_t scr_cardtest;   /* Card diagnostics (cardtest): arg NULL; the tests run in the page's timer and end when it goes */
 extern const ui_screen_t scr_ratetest;  /* Sample rate test (hires T11): arg NULL; starts the test on create, leaves it on destroy / suspend */
 extern const ui_screen_t scr_tfcard;      /* Memory card (cardfmt): the card's state in plain words, Format card... when it may be formatted, 說明; arg NULL */
@@ -55,6 +56,8 @@ void clock_alarm_tap(int row);              /* console "alarm tap N": a click on
 bool scr_bt_tap_ok(int idx);               /* console "bt tap N" takes -1 (the centre), the quality cell, Status and the last cell (說明); the others would reboot or forget */
 void scr_bt_tap(int idx);                   /* console "bt tap N": a tap on cell N of the bluetooth ring (-1 the centre) */
 void scr_settings_tap(int row);           /* console "settings tap N": a click on the N-th row of the open page (top page: a category) */
+void scr_meta_tap_devinfo(void);        /* console "devinfo tap meta": the details page's 裝置資訊 row */
+void scr_devinfo_cmd(const char *a);    /* console "devinfo page" (the shown texts) / "devinfo tap meas|card" (a click on that row of the page on top) */
 void scr_cardtest_cmd(const char *a);   /* console "cardtest tap raw|file": a click on that row of the page on top */
 void scr_settings_tap_key(const char *key);   /* console "settings key <name>": a click on the row of that name (sleep theme style cover bright haptic hapms volmax rg dacmax ratetest usb rescan); unknown: prints "APP settings key unknown <name>" */
 void scr_settings_group(const char *name);   /* console "settings group <1..6|display|sound|power|card|advanced|system>": opens that category page from the top page */

@@ -10,9 +10,9 @@ nowrun t13_reboot_one_tap "setui; @0.3; settings key reboot; settings rows; @4.5
 nowrun t13_reboot_late "setui; @0.3; settings key reboot; @4.5; settings key reboot; settings rows" && {
     [ "$(nrb)" = 0 ] && [ "$(grep -c '^APP settings row=Tap again: reboot' <<<"$out")" = 1 ] || { EVID="reboots $(nrb)"; fail t13_reboot_late; }; }
 nowrun t13_rows "$ALLROWS" && {
-    [ "$(rows_total)" = 24 ] && [ "$(grep '^APP settings row=' <<<"$out" | sed 's/^APP settings row=//; s/[:].*//; s/ (.*//' | tr '\n' '|')" = "Brightness|Theme|Menu style|Rotation|Language|Wired output|Bluetooth audio|Crossfade|Amiga tone|Toy sounds|Haptics|Sleep|Rescan library|Cover cache|Card diagnostics|USB drive mode|Wi-Fi|Rate test|Experimental formats|Experimental CPU clock|Diagnostics log|Set time|Gesture tour|Reboot|" ] || { EVID="$(grep '^APP settings row' <<<"$out" | sed 's/^APP settings //' | tr '\n' '|')"; fail t13_rows; }; }
+    [ "$(rows_total)" = 25 ] && [ "$(grep '^APP settings row=' <<<"$out" | sed 's/^APP settings row=//; s/[:].*//; s/ (.*//' | tr '\n' '|')" = "Brightness|Theme|Menu style|Rotation|Language|Wired output|Bluetooth audio|Crossfade|Amiga tone|Toy sounds|Haptics|Sleep|Rescan library|Cover cache|Card diagnostics|USB drive mode|Wi-Fi|Rate test|Experimental formats|Experimental CPU clock|Diagnostics log|Device info|Set time|Gesture tour|Reboot|" ] || { EVID="$(grep '^APP settings row' <<<"$out" | sed 's/^APP settings //' | tr '\n' '|')"; fail t13_rows; }; }
 nowrun t13_help_rgu "uipush help; @0.3; help show" && {
-    grep -Eq '^APP explain id=settings title=(說明|Help) paras=13 qr=1 web=0$' <<<"$out" || { EVID="$(grep '^APP explain' <<<"$out")"; fail t13_help_rgu; }; }
+    grep -Eq '^APP explain id=settings title=(說明|Help) paras=14 qr=1 web=0$' <<<"$out" || { EVID="$(grep '^APP explain' <<<"$out")"; fail t13_help_rgu; }; }
 # --- QRL: setup_url is a list: one QR per address, primary first (cap 4); one address / none = one QR ---
 NOWCFG='setup_url=https://a.example/x https://github.com/OWNER/REPO,https://gitee.com/OWNER/REPO;http://d.example/ http://e.example/' nowrun qrl_three_qrs "help open settings; @0.3; help qrs; help show" && {
     grep -qx 'APP explain qrs=4' <<<"$out" && grep -Eq '^APP explain id=settings .* qr=1 web=0$' <<<"$out" || { EVID="$(grep '^APP explain' <<<"$out")"; fail qrl_four_qrs_cap; }; }
@@ -40,7 +40,7 @@ t14_prev=$(t14_last "$out")
 [ "$t14_prev" = "Edit lists on PC" ] || { EVID="last row: $t14_prev"; fail t14_lists_entry_last_row; }
 { grep -qx 'APP uitop tools_lists' <<<"$out" && grep -Eqx 'APP explain id=lists title=[^ ]+ paras=[0-9]+ qr=0 web=1' <<<"$out" && [ "$(tp)" = "tools_lists explain " ]; } || { EVID="$(grep '^APP explain\|^APP uitop' <<<"$out" | tr '\n' '|')"; fail t14_lists_entry; }
 nowrun t14_rows "$ALLROWS" && {
-    [ "$(rows_total)" = 24 ] && [ "$(grep -c '^APP settings row=Wi-Fi: set up on PC$' <<<"$out")" = 1 ] || { EVID="$(grep '^APP settings row' <<<"$out" | sed 's/^APP settings //' | tr '\n' '|')"; fail t14_rows; }; }
+    [ "$(rows_total)" = 25 ] && [ "$(grep -c '^APP settings row=Wi-Fi: set up on PC$' <<<"$out")" = 1 ] || { EVID="$(grep '^APP settings row' <<<"$out" | sed 's/^APP settings //' | tr '\n' '|')"; fail t14_rows; }; }
 # AMIGA: the row exists and reads Off by default
 nowrun amiga_row "setui; @0.3; settings group sound; settings rows" && {
     grep -qi '^APP settings row=Amiga tone: off$' <<<"$out" || { EVID="$(grep '^APP settings row=Amiga' <<<"$out")"; fail amiga_row; }; }

@@ -15,6 +15,7 @@
 #if CONFIG_BT_ENABLED && CONFIG_BT_CLASSIC_ENABLED
 #include "audio_svc.h"
 #include "vol_out.h"
+#include "out_pick.h"
 #include "bt_meta.h"
 #include "bt_meta_avrc.h"
 #include "bt_remote.h"

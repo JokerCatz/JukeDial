@@ -156,8 +156,8 @@ const char *wifi_svc_ip(void) { return s_ip; }
 
 int wifi_svc_rssi(void)
 {
-    wifi_ap_record_t ap;
-    return (s_up && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0;
+    int rssi = 0;   /* the RSSI alone: the AP record would carry the network name (never read, the project rules) */
+    return (s_up && esp_wifi_sta_get_rssi(&rssi) == ESP_OK) ? rssi : 0;
 }
 
 void wifi_svc_bench(const char *url, int seconds)

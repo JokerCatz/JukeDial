@@ -837,11 +837,12 @@ static void push_msg(const char *text, bool warn)   /* the icon flag is set befo
 void ui_push_message(const char *text) { push_msg(text, false); }
 void ui_push_warning(const char *text) { push_msg(text, true); }
 
-void ui_async(void (*fn)(void *), void *arg)
+bool ui_async(void (*fn)(void *), void *arg)
 {
     bsp_display_lock(-1);
-    lv_async_call(fn, arg);
+    const bool ok = lv_async_call(fn, arg) == LV_RESULT_OK;   /* fails only when LVGL's heap cannot hold the timer */
     bsp_display_unlock();
+    return ok;
 }
 
 /* frame time (console uistat): refresh cycles that rendered something, start to the last flush handed over,

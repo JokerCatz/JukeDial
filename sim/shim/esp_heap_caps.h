@@ -23,4 +23,5 @@ static inline void  heap_caps_free(void *p) { free(p); }
 static inline size_t heap_caps_get_allocated_size(void *p) { return p ? malloc_usable_size(p) : 0; }
 static inline size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return 8u << 20; }
 static inline size_t heap_caps_get_minimum_free_size(uint32_t caps) { (void)caps; return 8u << 20; }
+static inline size_t heap_caps_get_total_size(uint32_t caps) { return caps & MALLOC_CAP_SPIRAM ? 32u << 20 : 512u << 10; }   /* devinfo: a fixed PSRAM total (larger than the free amount above) */
 static inline size_t heap_caps_get_largest_free_block(uint32_t caps) { (void)caps; return 4u << 20; }

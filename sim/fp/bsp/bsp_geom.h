@@ -7,5 +7,6 @@
 #define BSP_LCD_ROUND            0
 #define BSP_HAS_KNOB             0
 #define BSP_BOARD_ID             "fakepod"
+#define BSP_HAS_IMU              1      /* the fake tilt service (fake_imu_svc.c) stands in for the QMI8658 */
 #define BSP_HAS_PMU              1      /* the fake power service answers a battery percent (sim state batt=) */
 #define BSP_PANEL_OLED           1      /* the FakePod's AMOLED */

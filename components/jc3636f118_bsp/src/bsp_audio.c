@@ -283,6 +283,22 @@ bool bsp_audio_dac_absent(void) { return bsp_dac_absent(); }
 void bsp_audio_power_down(void) { bsp_dac_shutdown(); }
 void bsp_audio_dac_config(int hpf, int fs, int amute) { bsp_dac_config(hpf, fs, amute); }
 void bsp_audio_dump(void) { bsp_dac_dump(); }
+/* HPLOAD (device info page, console `dac load`; the audio task runs it, audio_svc_hpload): a paused wired output keeps the DAC running (silence, no pop). The measurement
+ * needs the amp down, so this takes the same order as a rate switch: mute, the pop-free DAC power-down while the I2S clocks still run, measure both channels, the DAC back
+ * up at the running rate. It ends MUTED: the sound comes back only through the caller (the audio task's audio_unmute, which knows about sinks), never by itself.
+ * A failed restart returns its error with s_rate 0, so the next set_rate starts the DAC again; otherwise the measurement's own result (ESP_ERR_INVALID_STATE: the DAC
+ * was not up). The values are in rc / ohm / flags either way. */
+esp_err_t bsp_audio_hpload(int inv, int rc[2], uint16_t ohm[2], uint8_t flags[2])
+{
+    if (!s_tx || !s_rate) return bsp_dac_hpload(inv, rc, ohm, flags);   /* no channel: the DAC is READY already (or not up) */
+    bsp_audio_mute(true);
+    vTaskDelay(pdMS_TO_TICKS(5));
+    bsp_dac_stop();
+    const esp_err_t m = bsp_dac_hpload(inv, rc, ohm, flags);
+    const esp_err_t d = bsp_dac_start(s_rate, s_bits);
+    if (d != ESP_OK) { s_rate = 0; return d; }
+    return m;
+}
 int bsp_audio_dac_drive(void) { return bsp_dac_drive(); }
 bool bsp_audio_dac_cfg_pending(void) { return bsp_dac_cfg_pending(); }
 int bsp_audio_dac_drive_set(void) { return bsp_dac_drive_set(); }
@@ -296,12 +312,19 @@ bool bsp_audio_dac_absent(void) { return false; }
 void bsp_audio_power_down(void) {}
 void bsp_audio_dac_config(int hpf, int fs, int amute) { (void)hpf; (void)fs; (void)amute; }
 void bsp_audio_dump(void) { printf("APP dac none (PCM5102A, no control bus)\n"); }
+esp_err_t bsp_audio_hpload(int inv, int rc[2], uint16_t ohm[2], uint8_t flags[2])   /* PCM5102A: no control bus, no load measurement */
+{
+    (void)inv;
+    for (int ch = 0; ch < 2; ch++) { rc[ch] = -1; ohm[ch] = 0; flags[ch] = 0; }
+    return ESP_ERR_NOT_SUPPORTED;
+}
 int bsp_audio_dac_drive(void) { return -1; }
 bool bsp_audio_dac_cfg_pending(void) { return false; }
 int bsp_audio_dac_drive_set(void) { return -1; }
 #endif
 
 bool bsp_audio_is_init(void) { return s_tx != NULL; }
+bool bsp_audio_muted(void) { return s_muted; }   /* the last bsp_audio_mute (true until the first unmute) */
 uint32_t bsp_audio_underruns(void) { return s_underruns; }
 uint32_t bsp_audio_start_underruns(void) { return s_start_acc + (s_ev ? s_ev->gap.start_n : 0); }
 void bsp_audio_arm_start(void) { if (s_ev) pc_gap_arm(&s_ev->gap); }

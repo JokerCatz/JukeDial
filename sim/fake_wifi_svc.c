@@ -34,6 +34,6 @@ bool wifi_svc_on(void)
     return s_h.on;
 }
 bool wifi_svc_connected(void) { return sim_state_int("wifi_up", 0) == 1; }   /* SIM_STATE wifi_up=1: the link is up (SNTP starts, tests/43_rtc.sh); default never */
-int wifi_svc_rssi(void) { return 0; }
-const char *wifi_svc_ip(void) { return ""; }
+int wifi_svc_rssi(void) { return wifi_svc_connected() ? -58 : 0; }                       /* fixed values while the link is "up" (the device info page's screenshots) */
+const char *wifi_svc_ip(void) { return wifi_svc_connected() ? "192.168.1.23" : ""; }
 void wifi_svc_bench(const char *url, int seconds) { (void)url; (void)seconds; }

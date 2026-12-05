@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "memlog.h"
+#include "devinfo.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include "esp_heap_caps.h"
@@ -16,11 +17,10 @@
 
 void memlog(const char *tag)
 {
+    devinfo_mem_t m;   /* the device info reader's snapshot (devinfo.h) */
+    devinfo_mem(&m);
     printf("MEM %s internal_free=%u internal_min=%u internal_largest=%u psram_free=%u lv_bytes=%ld\n", tag,
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (long)psram_lv_bytes());
+           (unsigned)m.int_free, (unsigned)m.int_min, (unsigned)devinfo_mem_largest(), (unsigned)m.psram_free, (long)psram_lv_bytes());
 }
 
 #if SIM   /* memboot / memdump are board-only (heap caps, task stacks, RTC flag): no-ops in the simulator */
@@ -45,12 +45,12 @@ void memlog_boot_take(void)
 void memlog_step(const char *tag)
 {
     if (!s_armed) return;
-    unsigned f = (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    devinfo_mem_t m;
+    devinfo_mem(&m);
+    unsigned f = (unsigned)m.int_free;
     printf("MEM step %-14s internal_free=%u delta=%d largest=%u min=%u psram_free=%u\n", tag, f,
            s_prev_free ? (int)f - (int)s_prev_free : 0,
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+           (unsigned)devinfo_mem_largest(), (unsigned)m.int_min, (unsigned)m.psram_free);
     s_prev_free = f;
 }
 

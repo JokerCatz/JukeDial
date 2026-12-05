@@ -11,7 +11,7 @@
 #include "bsp/bsp_geom.h"
 #include "bt_svc.h"
 #include "cfg.h"
-#include "esp_app_desc.h"
+#include "devinfo.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -140,7 +140,9 @@ static void state_line(bool always)
     if (!always && !changed && now_ms() - s.last_stat < STAT_EVERY_MS) return;
     snprintf(s.stat, sizeof s.stat, "%s", key);
     s.last_stat = now_ms();
-    line("%s underruns=%lu int_free=%u", key, (unsigned long)a.underruns_src, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    devinfo_mem_t mem;   /* the device info reader's snapshot (devinfo.h) */
+    devinfo_mem(&mem);
+    line("%s underruns=%lu int_free=%u", key, (unsigned long)a.underruns_src, (unsigned)mem.int_free);
 #if BSP_HAS_PMU
     if (usb >= 0 && s.vbus >= 0 && usb != s.vbus) pmu_regs(usb ? "usb-in" : "usb-out");
     if (usb >= 0) s.vbus = usb;
@@ -149,7 +151,7 @@ static void state_line(bool always)
 
 static void header(const char *why, int reset)
 {
-    line("== diag %s fw=%s board=%s reset=%d", why, esp_app_get_description()->version, BSP_HAS_PMU ? "fakepod" : "round", reset);
+    line("== diag %s fw=%s board=%s reset=%d", why, devinfo_fw(), BSP_HAS_PMU ? "fakepod" : "round", reset);
     char f[LINE - 40];
     font_src_text(f, sizeof f);
     line("fonts %s", f);

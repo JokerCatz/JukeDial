@@ -4,6 +4,7 @@
 #include "out_status.h"
 #include "speed_svc.h"
 #include "cpu_clock.h"
+#include "devinfo.h"
 #include "lab.h"
 #include "lowmem.h"
 #include "stats_svc.h"
@@ -67,6 +68,7 @@
 #endif
 #include "noise_engine.h"
 #include "bt_svc.h"
+#include "usb_dac.h"
 #include "test_tone.h"
 #include "rate_test.h"
 #include "card_test.h"
@@ -118,6 +120,7 @@ bool (*console_app_cmd)(const char *c);
 #include "ui/ui.h"
 #include "freertos/semphr.h"
 #include "pc/pc_upload.h"
+#include "pc/pc_cs43131.h"
 #include "ui/font.h"
 #include "psram_alloc.h"
 #include "sfx.h"
@@ -327,6 +330,31 @@ static void cardtest_cmd(const char *a)
     printf("APP cardtest %s started\n", kind == CT_RAW ? "raw" : "file");
     if (ui_top() == &scr_cardtest) return;
     while (card_test_running()) { card_test_step(); vTaskDelay(1); }
+}
+
+/* `dac load` / `dac load inv`: the headphone DC load (FakePod CS43131 HPLOAD) through audio_svc_hpload, the same path as the device info page (the audio task measures);
+ * inv flips the detect polarity meanwhile. Paused or stopped only: this command does not pause for you (the page does, hp_meas.c). The round board and the round simulator
+ * say none. The rows come whenever a channel was measured, then the error (a failed DAC restart: muted until the next track).
+ * A development command: console commands run on the LVGL task, so the UI waits for the measurement (normally 1-2 s, 6 s at most, audio_svc.h); no deadlock (the audio
+ * task never takes the display lock). */
+static void dac_load(bool inv)
+{
+    aud_status_t st;
+    audio_svc_status(&st);
+    if (!audio_svc_paused() && st.state == AUD_PLAYING) { printf("APP dac load: refused while playing (pause first: the measurement needs the amp down)\n"); return; }
+    aud_hpload_t h;
+    const esp_err_t e = audio_svc_hpload(inv, &h);
+    if (e == ESP_ERR_NOT_SUPPORTED) { printf("APP dac load: none (no CS43131)\n"); return; }
+    if (e == AUD_ERR_HPLOAD_SINK) { printf("APP dac load: refused (another output carries the sound: switch to the wired output)\n"); return; }
+    if (e == AUD_ERR_HPLOAD_BUSY) { printf("APP dac load: refused (the audio task's queue is full or no memory: nothing touched)\n"); return; }
+    bool any = false;
+    for (int ch = 0; ch < 2; ch++) {
+        if (h.rc[ch] == PC_CS_ESTATE) continue;   /* not measured (the DAC was not up, or the first channel failed or never answered) */
+        any = true;
+        printf("APP dac load ch=%s rc=%d ohm=%u.%03u flags=0x%02X%s%s%s\n", ch ? "R" : "L", h.rc[ch], (unsigned)(h.ohm[ch] >> 3), (unsigned)(h.ohm[ch] & 7) * 125u, h.flags[ch],
+               (h.flags[ch] & 0x80) ? " no_dc" : "", (h.flags[ch] & 0x40) ? " unplugged" : "", (h.flags[ch] & 0x10) ? " out_of_range" : "");
+    }
+    if (e != ESP_OK) printf("APP dac load: rc=%s%s\n", esp_err_to_name(e), any ? " (DAC restart failed: stays muted; the next track starts it again)" : "");   /* measured and still an error: only the restart */
 }
 
 /* test aid (2026-11-11): whole-screen redraw time (render + flush), n times */
@@ -752,6 +780,7 @@ static void run(void *arg)    /* LVGL context */
     else if (sscanf(c, "viz pick %d", &n) == 1) { scr_viz_ring(n); scr_viz_stat(); }          /* a tap: 0..n-1 an axis cell (kind, variant, colour, map); -1 centre; -3 back */
     else if (!strcmp(c, "rtc")) bsp_rtc_dump();                                                   /* the FakePod RTC: registers 0x00..0x0A raw and decoded; the round board says absent */
     else if (!strcmp(c, "rtc set")) printf("APP cmd rtc set rc=%d\n", clock_rtc_write_now() ? 0 : -1);   /* write the system time (UTC) to the RTC and read it back */
+    else if (!strcmp(c, "dac load inv") || !strcmp(c, "dac load")) dac_load(c[8] == ' ');
     else if (!strcmp(c, "dac")) bsp_audio_dump();                                                /* F2: the FakePod CS43131 state and headphone detect; the round board says none */
     else if (!strcmp(c, "imu zero")) { printf("APP imu zero %s\n", imu_svc_zero() ? "asked (state in `imu`: zero=)" : "absent"); }   /* the neutral pose from the next still moment */
     else if (!strcmp(c, "imu cal")) imu_svc_cal();                                                /* LAB: the magnitude and the lab_imu_scale_pm that would make it 1.000 g */
@@ -808,7 +837,7 @@ static void run(void *arg)    /* LVGL context */
     else if (!strcmp(c, "mp3cur")) mp3_ctl_print();      /* hires T8e: the player's indices (a rescan keeps them) */
     else if (sscanf(c, "coversmooth %d", &n) == 1) cfg_set_int("cover_smooth", n);
     else if (sscanf(c, "wifi %d", &n) == 1) printf("APP cmd wifi rc=%d\n", wifi_svc_set(n != 0));
-    else if (!strcmp(c, "wifi st")) printf("APP wifi on=%d up=%d ip=%s rssi=%d hold=%d\n", wifi_svc_on(), wifi_svc_connected(), wifi_svc_ip(), wifi_svc_rssi(), wifi_svc_hold_mask());
+    else if (!strcmp(c, "wifi st")) { devinfo_wifi_t w; devinfo_wifi(&w); printf("APP wifi on=%d up=%d ip=%s rssi=%d hold=%d\n", w.on, w.up, w.ip, w.rssi, wifi_svc_hold_mask()); }
 #ifndef SIM
     else if (sscanf(c, "hapticlen %d", &n) == 1) {     /* how long a DRV2605 effect really plays: GO (reg 0x0C) stays 1 */
         bsp_haptic_play((uint8_t)n);
@@ -949,6 +978,7 @@ static void run(void *arg)    /* LVGL context */
     else if (sscanf(c, "sceneui %d", &n) == 1) { extern const ui_screen_t scr_scene; ui_push(&scr_scene, (void *)(intptr_t)n); }
     else if (sscanf(c, "vol %d", &n) == 1) { app_set_volume(n); audio_svc_set_volume(app_volume()); vol_out_print(); }   /* BTVOL: the current output's volume */
     else if (!strcmp(c, "vol")) vol_out_print();
+    else if (!strcmp(c, "usbdac")) usb_dac_print();   /* the USB DAC (the dongle DAC) on the OTG side: present, rate, transfers, drops, what it is */
 #ifndef SIM
     else if (!strcmp(c, "heapwalk")) heap_walk(0);
     else if (!strcmp(c, "heapsnap")) heap_walk(1);
@@ -1046,6 +1076,9 @@ static void run(void *arg)    /* LVGL context */
     }
     else if (!strcmp(c, "mem")) memlog("cmd");
     else if (!strcmp(c, "mem settle")) { bsp_display_release_dma(); memlog("cmd"); }   /* as above (the player's console) */
+    else if (!strcmp(c, "devinfo page")) scr_devinfo_cmd("page");   /* 裝置資訊頁: the page's shown texts, in order */
+    else if (!strncmp(c, "devinfo tap ", 12)) scr_devinfo_cmd(c + 12);   /* meas | card: a click on that row of the page */
+    else if (!strcmp(c, "devinfo") || !strncmp(c, "devinfo ", 8)) devinfo_console(c[7] ? c + 8 : "");   /* 裝置資訊頁: the reader's static and cheap fields; `devinfo exp` the background read */
     else if (!strcmp(c, "memboot")) memlog_boot_request();   /* MEMB: reboot once with every init step logged + the full dump */
     else if (!strcmp(c, "memdump")) memlog_dump();
     else if (!strncmp(c, "lowmem", 6)) lowmem_force(c[6] == ' ' ? atoi(c + 7) : -1);   /* lowmem N: force a level (test); lowmem: measure */

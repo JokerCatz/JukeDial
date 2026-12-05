@@ -101,7 +101,7 @@ static int s_rate_left;
 static uint32_t s_burst_over;            /* simaudiorate's burst for those sources (0: none, the fake reads nothing) */
 bool fake_audio_rate_next(uint32_t hz, int n, uint32_t burst) { if (n < 0) return false; s_rate_over = hz; s_rate_left = n; s_burst_over = burst; return true; }
 
-static bool s_sink;                      /* simsink / audio_svc_set_sink: the output is a sink (the board: the audio task's per-block snapshot) */
+static const pc_dac_caps_t *s_sink;      /* simsink / audio_svc_set_sink: the output is a sink and the rates it takes (NULL: the wired DAC; the board: the audio task's per-block snapshot) */
 static uint32_t s_src_logged = 44100;    /* the plan the last APP pipe line showed; boot: 44.1k native, as the board */
 static pc_pipe_t s_plan_logged = { 44100, 0, PC_PIPE_NATIVE };
 
@@ -114,10 +114,12 @@ static pc_pipe_t s_plan_logged = { 44100, 0, PC_PIPE_NATIVE };
 #endif
 static pc_pipe_t plan_of(uint32_t rate, uint32_t cap, uint32_t burst)
 {
-    pc_plan_args_t a = pc_plan_args(rate, burst, s_sink, cap, PC_AUDIO_MAX_RATE);
+    const uint32_t sm = pc_sink_max(s_sink, rate, burst);   /* USB DAC plan Task 4: the sink's ceiling for this source (the firmware's sink_max) */
+    pc_plan_args_t a = pc_plan_args(rate, burst, sm, cap, PC_AUDIO_MAX_RATE);
     pc_dac_clamp_args(SIM_DAC_CAPS, &a);
     pc_pipe_t p = pc_pipe_plan(rate, a.out_max, burst, a.limit_why);
-    return pc_dac_fix(SIM_DAC_CAPS, rate, pc_dac_fix_max(SIM_DAC_CAPS, s_sink, cap, PC_AUDIO_MAX_RATE), s_sink, p, NULL);   /* LOWRATE: the firmware's fix_plan (the same shared rule, the board's rate table) */
+    if (s_sink) return pc_sink_fix(s_sink, rate, p, NULL);   /* USB DAC fix wave: the firmware's fix_plan for a sink (the USB DAC's set through the stage; Bluetooth as it is) */
+    return pc_dac_fix(SIM_DAC_CAPS, rate, pc_dac_fix_max(SIM_DAC_CAPS, sm, cap, PC_AUDIO_MAX_RATE), sm, p, NULL);   /* LOWRATE: the firmware's fix_plan (the same shared rule, the board's rate table) */
 }
 
 static void plan_log(const src_t *s)     /* the board's line, once per plan change */
@@ -130,24 +132,25 @@ static void plan_log(const src_t *s)     /* the board's line, once per plan chan
 }
 
 static uint32_t s_low_rate;
-static bool s_low_hard;
+static bool s_low_hard, s_low_usb;
 uint32_t audio_svc_take_low_rate(void) { uint32_t r = s_low_rate; s_low_rate = 0; return r; }
 bool audio_svc_low_is_hard(void) { return s_low_hard; }
+bool audio_svc_low_is_usb(void) { return s_low_usb; }
 uint8_t audio_svc_take_dac_note(uint32_t *arg) { if (arg) *arg = 0; return 0; }
 /* the firmware's accept decision (audio_svc.c src_rate + plan_set): a rate of 0 is the fake's "unknown" (44.1 kHz); above PC_SRC_MAX_RATE or a plan of 0 is refused */
 static bool refuse_rate(uint32_t rate, uint32_t burst)
 {
     if (!rate) return false;
 #ifdef SIM_FP
-    if (pc_dac_over_hard(SIM_DAC_CAPS, s_sink, rate, pc_dacmax_norm(cfg_int("dac_hard_rate", 0), 384000))) {   /* DACFS: the firmware's plan_set hard limit */
+    if (pc_dac_over_hard(SIM_DAC_CAPS, pc_sink_max(s_sink, rate, burst), rate, pc_dacmax_norm(cfg_int("dac_hard_rate", 0), 384000))) {   /* DACFS: the firmware's plan_set hard limit */
         printf("APP dac rate: %lu Hz is above the hard limit (dac_hard_rate): source refused\n", (unsigned long)rate);
-        s_low_rate = rate; s_low_hard = true;
+        s_low_rate = rate; s_low_hard = true; s_low_usb = false;
         return true;
     }
 #endif
-    if (rate <= PC_SRC_MAX_RATE && pc_dac_unsupported(SIM_DAC_CAPS, plan_of(rate, s_cap_req, burst).pipe, s_sink)) {   /* the firmware's plan_set: no rate fits */
+    if (rate <= PC_SRC_MAX_RATE && (pc_dac_unsupported(SIM_DAC_CAPS, plan_of(rate, s_cap_req, burst).pipe, pc_sink_max(s_sink, rate, burst)) || pc_sink_unsupported(s_sink, plan_of(rate, s_cap_req, burst).pipe))) {   /* the firmware's plan_set: no rate fits (the wired DAC, or the USB DAC: fix wave) */
         printf("APP dac rate: %lu Hz is not a rate the DAC takes (no resampling for it): source refused\n", (unsigned long)rate);
-        s_low_rate = rate; s_low_hard = false;
+        s_low_rate = rate; s_low_hard = false; s_low_usb = pc_sink_converts(s_sink);
         return true;
     }
     if (rate <= PC_SRC_MAX_RATE && plan_of(rate, s_cap_req, burst).pipe) return false;
@@ -268,7 +271,7 @@ static void rsq_sink_start(void)
 }
 static void rsq_model(void)
 {
-    if (!s_sink) return;
+    if (s_sink != &pc_dac_caps_sink48) return;                      /* the Bluetooth sink's model (the USB DAC has no resampler) */
     rsq_setup();
     if (s_cur.used && !s_cur.refused && s_state == AUD_PLAYING) {   /* the block (hp_sink) */
         uint32_t rate = s_cur.plan.pipe;
@@ -399,7 +402,8 @@ static uint32_t take(const pc_backend_t *be, const pc_reader_t *r, const aud_opt
         s_cur.fmt = "Synth";
         s_cur.rate = rate ? rate : 44100;
         s_cur.refused = refuse_mixer(rate);
-        s_cur.plan = (pc_pipe_t){ s_cur.rate, 0, PC_PIPE_NATIVE };
+        s_cur.plan = (pc_pipe_t){ pc_sink_mixer_rate(s_sink, s_cur.rate), 0, PC_PIPE_NATIVE };   /* fix wave: the firmware's mixer_plan (the USB DAC lacks its rate: the stage's target) */
+        if (!s_cur.refused && !s_cur.plan.pipe) { printf("APP dac rate: mixer %lu Hz is not a rate the DAC takes (no resampling for it): source refused\n", (unsigned long)s_cur.rate); s_cur.refused = true; }
         s_cur.cap = s_cap_req;
         s_cur.release = release;
         s_cur.release_arg = release_arg;
@@ -484,15 +488,23 @@ void audio_svc_wired_changed(void)   /* BTAUDIO: the board re-plans the source i
     bsp_audio_dac_config(cfg_int("dac_hpf", 1), cfg_int("dac_fs", 0), cfg_int("dac_amute", 1));   /* the board hands the DAC options on here; the shim chip then "reads back" them */
     if (s_cur.used && !s_cur.refused && s_cur.be) { s_cur.cap = s_cap_req; s_cur.plan = plan_of(s_cur.rate, s_cur.cap, s_cur.burst); plan_log(&s_cur); }
 }
-bool fake_audio_sink(bool on)            /* simsink 1|0; audio_svc_set_sink too: the current source is re-planned (a mixer is never halved) */
+bool fake_audio_sink(const pc_dac_caps_t *rates)   /* simsink 1|0 (Bluetooth's rates | NULL); audio_svc_set_sink too: the current source is re-planned (a mixer is never halved) */
 {
-    s_sink = on;
+    s_sink = rates;
     pc_rsq_swap_restart(&s_rq.sw);
-    if (on) rsq_sink_start();                         /* as bt_svc.c hp_rsq_sink: the table kept, the history starts silent */
+    if (rates == &pc_dac_caps_sink48) rsq_sink_start();                         /* as bt_svc.c hp_rsq_sink: the table kept, the history starts silent */
     if (s_cur.used && !s_cur.refused && s_cur.be) { s_cur.plan = plan_of(s_cur.rate, s_cur.cap, s_cur.burst); plan_log(&s_cur); }   /* a re-plan keeps the cap the source opened with */
+    else if (s_cur.used && !s_cur.refused && s_cur.len_ms < 0 && pc_sink_mixer_rate(rates, s_cur.rate)) { s_cur.plan = (pc_pipe_t){ pc_sink_mixer_rate(rates, s_cur.rate), 0, PC_PIPE_NATIVE }; plan_log(&s_cur); }   /* fix wave: a mixer, the firmware's mixer_plan */
     return true;
 }
-void audio_svc_set_sink(aud_sink_fn fn) { fake_audio_sink(fn != NULL); }
+void audio_svc_set_sink(aud_sink_fn fn, const pc_dac_caps_t *rates) { fake_audio_sink(fn ? (rates ? rates : &pc_dac_caps_sink48) : NULL); }
+bool audio_svc_sink_on(void) { return s_sink != NULL; }
+esp_err_t audio_svc_hpload(int inv, aud_hpload_t *out)   /* the board measures on the audio task; here the shim answers at once (square: 17 ohm pair, round: not supported) */
+{
+    if (s_sink) { for (int ch = 0; ch < 2; ch++) { out->rc[ch] = -5; out->ohm[ch] = 0; out->flags[ch] = 0; } return AUD_ERR_HPLOAD_SINK; }
+    printf("SIM hpload audio=%s\n", s_state == AUD_PAUSED ? "paused" : s_state == AUD_PLAYING ? "playing" : "other");   /* what the source was doing while it was measured (sim/tests/50_devinfo.sh: paused for it) */
+    return bsp_audio_hpload(inv, out->rc, out->ohm, out->flags);
+}
 /* BTAUDIO: the fake records what the board's plan_set does (out_status_wired_set), once per read: the same plan, the same pure rule */
 static void os_sync(void)
 {
@@ -520,12 +532,13 @@ void audio_svc_info(aud_info_t *out)
     out->cap = on ? s_cur.cap : s_cap_req;
     out->pipe_why = on ? s_cur.plan.why : PC_PIPE_NATIVE;
     out->halvings = on ? s_cur.plan.halvings : 0;
-    out->sink = s_sink;
+    out->sink = s_sink != NULL;
+    out->sink_max = s_sink ? s_sink->max : 0;
     out->underruns_src = on ? s_underruns : 0;
     out->fmt = on ? s_cur.fmt : NULL;
     out->src_bits = on ? s_cur.bits : 0;
     out->kbps = on ? s_cur.kbps : 0;
-    out->released = s_sink;                                 /* the board releases the I2S channel for a sink */
+    out->released = s_sink != NULL;                                 /* the board releases the I2S channel for a sink */
     out->next_rate = s_nxt.used ? s_nxt.rate : 0;          /* T10b fix 1: the queued gapless next track (a refused one is never queued) */
 }
 /* BTVOL: the same ceiling as the board's audio_svc.c (pc_volhold); the "block" of the fake audio task is one audio_svc_block_mark() call, unless
@@ -539,6 +552,8 @@ void audio_svc_volume_release(void) { const int w = pc_volhold_end(&s_hold); if 
 bool audio_svc_volume_held(void) { return pc_volhold_on(&s_hold); }
 int audio_svc_volume_req(void) { return pc_volhold_req(&s_hold, s_vol); }
 uint32_t audio_svc_block_mark(void) { return s_blk_stopped ? s_blk_mark : ++s_blk_mark; }
+bool audio_svc_block_hot(void) { return false; }      /* the fake runs no gain stage (no pc_rv_block): never hot */
+void audio_svc_set_remote_volume(aud_remote_vol_fn fn) { (void)fn; }   /* no AVRCP in the simulator: the hook is never set */
 void fake_audio_blocks(bool run) { s_blk_stopped = !run; }
 int fake_audio_volume(void) { return s_vol; }
 uint32_t audio_svc_live_gen(void) { return s_cur.used ? s_cur.gen : 0; }   /* the fake opens a source at once: live = published; 0 after a stop */

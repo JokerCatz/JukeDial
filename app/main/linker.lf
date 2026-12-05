@@ -21,3 +21,20 @@ archive: libespressif__tinyusb.a
 entries:
     audio_device:ep_out_sw_buf (extram_bss)
     audio_device:ctrl_buf (extram_bss)
+
+# USB DAC (小尾巴, usb_dac.c): the USB host library's IRAM_ATTR code (hcd_dwc.c: the DMA buffer fill / exec helpers the port ISR calls, 1,914 B) runs
+# from flash so the player image keeps its internal RAM. Safe: usb_dac_start installs the host with a non-IRAM interrupt (ESP_INTR_FLAG_LEVEL1), so the
+# ISR is held off while the cache is off anyway, and the same ISR already calls the HAL (usb_dwc_hal) from flash.
+[sections:usb_host_iram]
+entries:
+    .iram1+
+
+[scheme:usb_host_flash]
+entries:
+    usb_host_iram -> flash_text
+
+[mapping:usb_host_flash]
+archive: libespressif__usb.a
+entries:
+    hcd_dwc (usb_host_flash)
+

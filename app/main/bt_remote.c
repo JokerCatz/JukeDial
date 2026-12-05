@@ -20,6 +20,7 @@
 #include "esp_avrc_api.h"
 #include "esp_timer.h"
 #include "pc/pc_remote.h"
+#include "out_pick.h"
 #include "player_ctl.h"
 #include "ui/ui.h"
 #include "vol_out.h"
@@ -156,7 +157,7 @@ static void done(bool ok, uint8_t ans)
     case PC_RV_SEND: send_abs(abs); break;
     case PC_RV_BECAME_ON:
         wait_stop();
-        audio_svc_set_remote_volume(remote_vol);
+        if (out_pick_is_bt()) audio_svc_set_remote_volume(remote_vol);   /* USB DAC plan ruling 4a: only while the headset is the output (another sink would get unity); out_pick re-applies it (bt_remote_output_back) */
         __atomic_thread_fence(__ATOMIC_SEQ_CST);          /* the store before the check; bt_remote_stop: s_up before its NULL store (two cores) */
         if (!live()) { audio_svc_set_remote_volume(NULL); break; }   /* the link went meanwhile: undo (the posted ui_sync resets the state) */
         s_abs = ans;
@@ -309,6 +310,17 @@ void bt_remote_stop(void)
     s_tg = s_ct = false;
 }
 
+void bt_remote_output_back(void)
+{
+    sync();
+    if (!pc_rv_unity(&s_rv) || !live() || !out_pick_is_bt()) return;
+    audio_svc_set_remote_volume(remote_vol);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);              /* as PC_RV_BECAME_ON: the store before the check (bt_remote_stop: s_up before its NULL store) */
+    if (!live()) { audio_svc_set_remote_volume(NULL); return; }
+    printf("APP bt hp absvol back\n");
+    offer(hs_vol());                                      /* the hook was off while another output played: the headset gets its value */
+}
+
 void bt_remote_print(void)
 {
     printf("APP bt hp rc avrc=%d absvol=%d abs=%u ans=%u pending=%d fails=%u far=%u\n", LD(s_up) && LD(s_link), pc_rv_unity(&s_rv), (unsigned)s_abs,
@@ -320,5 +332,6 @@ void bt_remote_start(void) {}
 void bt_remote_stop(void) {}
 void bt_remote_key(uint8_t avrc_code, bool pressed) { (void)avrc_code; (void)pressed; }
 void bt_remote_heard(uint8_t abs) { (void)abs; }
+void bt_remote_output_back(void) {}
 void bt_remote_print(void) { printf("APP bt hp rc avrc=0 absvol=0 abs=0 ans=0 pending=0 fails=0 far=0\n"); }
 #endif

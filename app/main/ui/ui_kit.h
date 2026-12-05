@@ -133,6 +133,7 @@ void ui_text_airy(lv_obj_t *label);
 lv_obj_t *ui_label_d(lv_obj_t *parent, const lv_font_t *font, int y, int w);   /* ui_label with y and w given in 360 design units, scaled to the panel */
 int  ui_cover_dy(void);           /* the cover disc's offset below the panel's middle (0 on the round panel; the larger square disc sits under the title line) */
 int  ui_cover_scale(void);        /* the now-playing cover disc's zoom in 1/256: 256 on the round panel, larger on the square one */
+void ui_list_row_fill(lv_obj_t *row);     /* a row put in a column narrower than a list (the track details): the row and its label as wide as its parent, not UI_ROW_W */
 void ui_list_row_centre(lv_obj_t *row);   /* the row's text centred on the square panel (no change on the round one) */
 void ui_content_box(lv_obj_t *o);                             /* size an object to the content box (UI_CONTENT_D) and centre it */
 lv_obj_t *ui_content(lv_obj_t *parent);                       /* the drawing box of a content piece: UI_CONTENT_D square, centred, not clickable */

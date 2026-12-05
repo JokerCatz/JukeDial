@@ -195,6 +195,14 @@ lv_obj_t *ui_list_row(lv_obj_t *list, const char *text, lv_color_t bg, lv_event_
     return b;
 }
 
+void ui_list_row_fill(lv_obj_t *row)
+{
+    if (!row) return;
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_t *l = lv_obj_get_child_count(row) ? lv_obj_get_child(row, 0) : NULL;   /* its label too: a long text ends in "…" (a ui_list_row label) or wraps (ui_list_row_wrap) inside the row */
+    if (l && lv_obj_check_type(l, &lv_label_class)) lv_obj_set_width(l, lv_pct(100));
+}
+
 void ui_list_row_centre(lv_obj_t *row)
 {
 #if !UI_ROUND

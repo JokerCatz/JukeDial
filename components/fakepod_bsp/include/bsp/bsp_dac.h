@@ -28,3 +28,4 @@ void      bsp_dac_shutdown(void);                   /* PMU power-off / restart: 
 int       bsp_dac_drive(void);                      /* the output drive the chip's registers showed at boot / the last start: -1 unknown, 0 1.0 V, 1 1.41 V, 2 1.73 V, 3 an unexpected pair */
 int       bsp_dac_drive_set(void);                  /* the drive the chip was last configured for (0 / 1 / 2) */
 void      bsp_dac_dump(void);                       /* console `dac` */
+esp_err_t bsp_dac_hpload(int inv, int rc[2], uint16_t ohm[2], uint8_t flags[2]);   /* HPLOAD: both channels' DC load (rc / 1/8 ohm / flags as pc_cs_hpload_dc), only with the amp down (bsp_audio_hpload takes it down); inv: the detect polarity flipped while measuring */

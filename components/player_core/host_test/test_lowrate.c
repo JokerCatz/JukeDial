@@ -16,36 +16,36 @@ static void test_tables(void)
     /* DACFS: the FakePod takes 32 .. 384 kHz natively (never resampled); 16 .. 32 kHz are upsampled by the stage; < 16 kHz refused */
     CHECK(pc_dac_has(n, 32000) && pc_dac_has(n, 192000) && pc_dac_has(n, 352800) && pc_dac_has(n, 384000) && !pc_dac_has(n, 22050) && !pc_dac_has(n, 64000) && n->native_from == 32000 && n->resample_floor == 16000 && !r->native_from);
     uint32_t nf;
-    pc_pipe_t np = pc_dac_fix(n, 22050, 384000, false, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &nf);
+    pc_pipe_t np = pc_dac_fix(n, 22050, 384000, 0, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &nf);
     CHECK_EQ_INT(np.pipe, 44100); CHECK_EQ_INT(nf, 22050);                                                   /* 22.05 -> 44.1: the stage */
-    np = pc_dac_fix(n, 24000, 384000, false, (pc_pipe_t){ 24000, 0, PC_PIPE_NATIVE }, &nf);
+    np = pc_dac_fix(n, 24000, 384000, 0, (pc_pipe_t){ 24000, 0, PC_PIPE_NATIVE }, &nf);
     CHECK_EQ_INT(np.pipe, 48000); CHECK_EQ_INT(nf, 24000);                                                   /* the integer multiple (same family): 24 -> 48, not 32 */
-    np = pc_dac_fix(n, 16000, 384000, false, (pc_pipe_t){ 16000, 0, PC_PIPE_NATIVE }, &nf);
+    np = pc_dac_fix(n, 16000, 384000, 0, (pc_pipe_t){ 16000, 0, PC_PIPE_NATIVE }, &nf);
     CHECK_EQ_INT(np.pipe, 32000); CHECK_EQ_INT(nf, 16000);
-    np = pc_dac_fix(n, 11025, 384000, false, (pc_pipe_t){ 11025, 0, PC_PIPE_NATIVE }, &nf);
-    CHECK_EQ_INT(np.pipe, 11025); CHECK_EQ_INT(nf, 0); CHECK(pc_dac_unsupported(n, np.pipe, false));          /* < 16 kHz: refused with its reason, no stage */
-    np = pc_dac_fix(n, 8000, 384000, false, (pc_pipe_t){ 8000, 0, PC_PIPE_NATIVE }, &nf);
-    CHECK(nf == 0 && pc_dac_unsupported(n, np.pipe, false));
+    np = pc_dac_fix(n, 11025, 384000, 0, (pc_pipe_t){ 11025, 0, PC_PIPE_NATIVE }, &nf);
+    CHECK_EQ_INT(np.pipe, 11025); CHECK_EQ_INT(nf, 0); CHECK(pc_dac_unsupported(n, np.pipe, 0));          /* < 16 kHz: refused with its reason, no stage */
+    np = pc_dac_fix(n, 8000, 384000, 0, (pc_pipe_t){ 8000, 0, PC_PIPE_NATIVE }, &nf);
+    CHECK(nf == 0 && pc_dac_unsupported(n, np.pipe, 0));
     /* DACFS hard limit and the halve threshold: with both at 384 kHz everything 32 .. 384 is passthrough (no halving, no stage); halve = 192 halves 384 / 352.8 */
-    CHECK(!pc_dac_over_hard(n, false, 384000, 384000) && pc_dac_over_hard(n, false, 384000, 192000) && !pc_dac_over_hard(n, true, 384000, 192000) && !pc_dac_over_hard(r, false, 384000, 48000));
+    CHECK(!pc_dac_over_hard(n, 0, 384000, 384000) && pc_dac_over_hard(n, 0, 384000, 192000) && !pc_dac_over_hard(n, 48000, 384000, 192000) && !pc_dac_over_hard(r, 0, 384000, 48000));
     static const uint32_t PR[] = { 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000 };
     for (int pi = 0; pi < 9; pi++) {
         const uint32_t pr = PR[pi];
-        pc_plan_args_t pa = pc_plan_args(pr, 0, false, 384000, 384000); pc_dac_clamp_args(n, &pa);
-        pc_pipe_t pp = pc_pipe_plan(pr, pa.out_max, 0, pa.limit_why); pp = pc_dac_fix(n, pr, pc_dac_fix_max(n, false, 384000, 384000), false, pp, &nf);
+        pc_plan_args_t pa = pc_plan_args(pr, 0, 0, 384000, 384000); pc_dac_clamp_args(n, &pa);
+        pc_pipe_t pp = pc_pipe_plan(pr, pa.out_max, 0, pa.limit_why); pp = pc_dac_fix(n, pr, pc_dac_fix_max(n, 0, 384000, 384000), 0, pp, &nf);
         CHECK_EQ_INT(pp.pipe, pr); CHECK_EQ_INT(pp.halvings, 0); CHECK_EQ_INT(nf, 0);
     }
-    { pc_plan_args_t pa = pc_plan_args(384000, 0, false, 192000, 384000); pc_dac_clamp_args(n, &pa);
-      pc_pipe_t pp = pc_pipe_plan(384000, pa.out_max, 0, pa.limit_why); pp = pc_dac_fix(n, 384000, pc_dac_fix_max(n, false, 192000, 384000), false, pp, &nf);
+    { pc_plan_args_t pa = pc_plan_args(384000, 0, 0, 192000, 384000); pc_dac_clamp_args(n, &pa);
+      pc_pipe_t pp = pc_pipe_plan(384000, pa.out_max, 0, pa.limit_why); pp = pc_dac_fix(n, 384000, pc_dac_fix_max(n, 0, 192000, 384000), 0, pp, &nf);
       CHECK_EQ_INT(pp.pipe, 192000); CHECK_EQ_INT(pp.halvings, 1); CHECK_EQ_INT(nf, 0); }
-    np = pc_dac_fix(n, 44100, 384000, false, (pc_pipe_t){ 44100, 0, PC_PIPE_NATIVE }, &nf);
+    np = pc_dac_fix(n, 44100, 384000, 0, (pc_pipe_t){ 44100, 0, PC_PIPE_NATIVE }, &nf);
     CHECK_EQ_INT(np.pipe, 44100); CHECK_EQ_INT(nf, 0);
-    np = pc_dac_fix(n, 99999, 384000, false, (pc_pipe_t){ 0, 0, PC_PIPE_NATIVE }, &nf);
+    np = pc_dac_fix(n, 99999, 384000, 0, (pc_pipe_t){ 0, 0, PC_PIPE_NATIVE }, &nf);
     CHECK_EQ_INT(np.pipe, 0); CHECK_EQ_INT(nf, 0);
-    { pc_plan_args_t na = pc_plan_args(384000, 0, false, 384000, 384000); pc_dac_clamp_args(n, &na);          /* 384 k stays 384 k: no halving, no stage */
-      np = pc_pipe_plan(384000, na.out_max, 0, na.limit_why); np = pc_dac_fix(n, 384000, na.out_max, false, np, &nf);
+    { pc_plan_args_t na = pc_plan_args(384000, 0, 0, 384000, 384000); pc_dac_clamp_args(n, &na);          /* 384 k stays 384 k: no halving, no stage */
+      np = pc_pipe_plan(384000, na.out_max, 0, na.limit_why); np = pc_dac_fix(n, 384000, na.out_max, 0, np, &nf);
       CHECK_EQ_INT(np.pipe, 384000); CHECK_EQ_INT(np.halvings, 0); CHECK_EQ_INT(nf, 0);
-      na = pc_plan_args(352800, 0, false, 384000, 384000); pc_dac_clamp_args(n, &na);
+      na = pc_plan_args(352800, 0, 0, 384000, 384000); pc_dac_clamp_args(n, &na);
       np = pc_pipe_plan(352800, na.out_max, 0, na.limit_why); CHECK_EQ_INT(np.pipe, 352800); }
     CHECK(pc_dac_has(f, 32000) && pc_dac_has(f, 44100) && pc_dac_has(f, 192000) && !pc_dac_has(f, 22050) && !pc_dac_has(f, 352800));
     CHECK(pc_dac_has(r, 8000) && pc_dac_has(r, 22050) && pc_dac_has(r, 48000) && !pc_dac_has(r, 64000) && pc_dac_has(r, 96000) && pc_dac_has(r, 384000) && !pc_dac_has(r, 100000) && !pc_dac_has(r, 0));
@@ -68,25 +68,25 @@ static void test_tables(void)
     PICK(r, 22050, 384000, 22050);                      /* native here: a rate in the set picks itself */
     /* the plan: native stays, a gap or a low rate resamples, a sink takes anything, halving first */
     uint32_t from;
-    pc_pipe_t p = pc_dac_fix(f, 22050, 192000, false, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &from);
+    pc_pipe_t p = pc_dac_fix(f, 22050, 192000, 0, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &from);
     CHECK_EQ_INT(p.pipe, 44100); CHECK_EQ_INT(from, 22050);
-    p = pc_dac_fix(f, 44100, 192000, false, (pc_pipe_t){ 44100, 0, PC_PIPE_NATIVE }, &from);
+    p = pc_dac_fix(f, 44100, 192000, 0, (pc_pipe_t){ 44100, 0, PC_PIPE_NATIVE }, &from);
     CHECK_EQ_INT(p.pipe, 44100); CHECK_EQ_INT(from, 0);
-    p = pc_dac_fix(f, 22050, 48000, true, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &from);   /* a Bluetooth sink */
+    p = pc_dac_fix(f, 22050, 48000, 48000, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &from);   /* a Bluetooth sink */
     CHECK_EQ_INT(p.pipe, 22050); CHECK_EQ_INT(from, 0);
-    p = pc_dac_fix(r, 99999, 96000, false, (pc_pipe_t){ 0, 0, PC_PIPE_NATIVE }, &from);       /* odd rate: the halving plan refused it */
+    p = pc_dac_fix(r, 99999, 96000, 0, (pc_pipe_t){ 0, 0, PC_PIPE_NATIVE }, &from);       /* odd rate: the halving plan refused it */
     CHECK_EQ_INT(p.pipe, 96000); CHECK_EQ_INT(from, 99999);
-    p = pc_dac_fix(r, 22050, 384000, false, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &from);  /* round board: native */
+    p = pc_dac_fix(r, 22050, 384000, 0, (pc_pipe_t){ 22050, 0, PC_PIPE_NATIVE }, &from);  /* round board: native */
     CHECK_EQ_INT(p.pipe, 22050); CHECK_EQ_INT(from, 0);
-    p = pc_dac_fix(f, 7000, 192000, false, (pc_pipe_t){ 7000, 0, PC_PIPE_NATIVE }, &from);    /* nothing fits: as it is, unsupported */
-    CHECK_EQ_INT(p.pipe, 7000); CHECK_EQ_INT(from, 0); CHECK(pc_dac_unsupported(f, p.pipe, false) && !pc_dac_unsupported(f, p.pipe, true));
+    p = pc_dac_fix(f, 7000, 192000, 0, (pc_pipe_t){ 7000, 0, PC_PIPE_NATIVE }, &from);    /* nothing fits: as it is, unsupported */
+    CHECK_EQ_INT(p.pipe, 7000); CHECK_EQ_INT(from, 0); CHECK(pc_dac_unsupported(f, p.pipe, 0) && !pc_dac_unsupported(f, p.pipe, 48000));
     /* the full plan, as audio_svc.c plan_of and the simulator's fake make it: 384 / 352.8 kHz halve on the FakePod (never above its 192k), nothing resamples there */
-    pc_plan_args_t a = pc_plan_args(384000, 0, false, 384000, 384000); pc_dac_clamp_args(f, &a);
-    p = pc_pipe_plan(384000, a.out_max, 0, a.limit_why); p = pc_dac_fix(f, 384000, a.out_max, false, p, &from);
+    pc_plan_args_t a = pc_plan_args(384000, 0, 0, 384000, 384000); pc_dac_clamp_args(f, &a);
+    p = pc_pipe_plan(384000, a.out_max, 0, a.limit_why); p = pc_dac_fix(f, 384000, a.out_max, 0, p, &from);
     CHECK_EQ_INT(p.pipe, 192000); CHECK_EQ_INT(p.halvings, 1); CHECK_EQ_INT(from, 0);
-    a = pc_plan_args(352800, 0, false, 384000, 384000); pc_dac_clamp_args(f, &a);
+    a = pc_plan_args(352800, 0, 0, 384000, 384000); pc_dac_clamp_args(f, &a);
     p = pc_pipe_plan(352800, a.out_max, 0, a.limit_why); CHECK_EQ_INT(p.pipe, 176400);
-    a = pc_plan_args(384000, 0, false, 384000, 384000); pc_dac_clamp_args(r, &a);
+    a = pc_plan_args(384000, 0, 0, 384000, 384000); pc_dac_clamp_args(r, &a);
     CHECK_EQ_INT(a.out_max, 384000);                   /* the round board is not clamped */
     /* every rate 8000 .. 31999 on the FakePod lands on a rate the DAC takes within 1x .. 4x */
     for (uint32_t s = 8000; s < 32000; s++) { uint32_t o = pc_dac_pick_rate(f, s, 192000); CHECK(pc_dac_has(f, o) && o >= s && o <= 4 * s && o <= PC_UP_MAX_OUT); }
@@ -95,10 +95,10 @@ static void test_tables(void)
 /* FIX3 I2: the whole plan as audio_svc.c / the simulator make it, over every ceiling: the pick works within the user's / board's ceiling, never the plan's 48k no-clock-row one */
 static uint32_t full_plan(const pc_dac_caps_t *c, uint32_t raw, uint32_t cap, uint32_t *from)
 {
-    pc_plan_args_t a = pc_plan_args(raw, 0, false, cap, cap);
+    pc_plan_args_t a = pc_plan_args(raw, 0, 0, cap, cap);
     pc_dac_clamp_args(c, &a);
     pc_pipe_t p = pc_pipe_plan(raw, a.out_max, 0, a.limit_why);
-    p = pc_dac_fix(c, raw, pc_dac_fix_max(c, false, cap, cap), false, p, from);
+    p = pc_dac_fix(c, raw, pc_dac_fix_max(c, 0, cap, cap), 0, p, from);
     return p.pipe;
 }
 static void test_ceilings(void)
@@ -112,7 +112,7 @@ static void test_ceilings(void)
             uint32_t prev = 0;
             for (int k = 0; k < 4; k++) {
                 uint32_t from = 0, pipe = full_plan(c, raw, caps[k], &from);
-                if (pipe && !pc_dac_unsupported(c, pipe, false)) CHECK(pipe <= caps[k] && pipe <= c->max);
+                if (pipe && !pc_dac_unsupported(c, pipe, 0)) CHECK(pipe <= caps[k] && pipe <= c->max);
                 if (from) {
                     CHECK(pipe <= PC_UP_MAX_OUT && pc_dac_has(c, pipe) && pipe <= caps[k]);
                     if (raw >= 32000) CHECK(pipe <= raw);                  /* nothing is made up above what the file holds */
@@ -129,7 +129,82 @@ static void test_ceilings(void)
         for (int k = 1; k < 4; k++) { CHECK_EQ_INT(full_plan(c, 99999, caps[k], &from), 96000); CHECK_EQ_INT(from, 99999); }
     }
     uint32_t from;
-    for (int k = 1; k < 4; k++) { uint32_t pp = full_plan(&pc_dac_caps_fakepod, 50000, caps[k], &from); CHECK_EQ_INT(from, 0); CHECK(!pp || pc_dac_unsupported(&pc_dac_caps_fakepod, pp, false)); }   /* DACFS: never resampled to 48k */
+    for (int k = 1; k < 4; k++) { uint32_t pp = full_plan(&pc_dac_caps_fakepod, 50000, caps[k], &from); CHECK_EQ_INT(from, 0); CHECK(!pp || pc_dac_unsupported(&pc_dac_caps_fakepod, pp, 0)); }   /* DACFS: never resampled to 48k */
+}
+
+/* USB DAC plan Task 4 (ruling 1): a sink's own rates (pc_dac_caps_t) decide its ceiling for a source (pc_sink_max): the native rate when the sink takes it,
+ * else the exact halving down to a rate it takes; nothing it takes in the halvings: today's sink plan (48k). The Bluetooth set (pc_dac_caps_sink48) is today's sink. */
+static const uint32_t CX[] = { 8000, 16000, 32000, 44100, 48000, 96000, 192000, 384000 };   /* the CX31993 (the 小尾巴) */
+static uint32_t sink_plan(const pc_dac_caps_t *s, uint32_t raw, uint32_t burst)   /* as audio_svc.c plan_of with a sink */
+{
+    pc_plan_args_t a = pc_plan_args(raw, burst, pc_sink_max(s, raw, burst), 384000, 384000);
+    return pc_pipe_plan(raw, a.out_max, burst, a.limit_why).pipe;
+}
+static void test_sink_rates(void)
+{
+    const pc_dac_caps_t cx192 = { 0, 0, CX, sizeof CX / sizeof *CX, 192000, 0, 0 }, cx384 = { 0, 0, CX, sizeof CX / sizeof *CX, 384000, 0, 0 };
+    CHECK_EQ_INT(pc_sink_max(NULL, 96000, 0), 0);                              /* no sink */
+    CHECK_EQ_INT(sink_plan(&cx192, 96000, 0), 96000);                          /* native */
+    CHECK_EQ_INT(sink_plan(&cx192, 192000, 0), 192000);
+    CHECK_EQ_INT(sink_plan(&cx192, 384000, 0), 192000);                        /* above the ceiling: halved once */
+    CHECK_EQ_INT(sink_plan(&cx384, 384000, 0), 384000);
+    CHECK_EQ_INT(sink_plan(&cx384, 88200, 0), 44100);                          /* 88.2k is not in the list: halved to one that is */
+    CHECK_EQ_INT(sink_plan(&cx384, 176400, 0), 44100);
+    CHECK_EQ_INT(sink_plan(&cx384, 352800, 0), 44100);
+    CHECK_EQ_INT(sink_plan(&cx384, 44100, 0), 44100);
+    CHECK_EQ_INT(sink_plan(&cx384, 22050, 0), 22050);                          /* nothing it takes: today's sink plan, the DAC reports the refusal */
+    CHECK_EQ_INT(pc_sink_max(&cx384, 22050, 0), 48000);
+    CHECK_EQ_INT(sink_plan(&cx384, 64000, 0), 32000);                          /* 64k not in the list, 32k is */
+    CHECK_EQ_INT(sink_plan(&cx384, 192000, 32768), 96000);                     /* the burst rule halves 192k: 96k, a rate the DAC takes */
+    CHECK_EQ_INT(sink_plan(&cx192, 50001, 0), 0);                              /* odd above 48k: refused as today */
+    for (uint32_t r = 8000; r <= 384000; r += 100) {                           /* Bluetooth: exactly today's sink (ceiling 48000 for every source) */
+        CHECK_EQ_INT(pc_sink_max(&pc_dac_caps_sink48, r, 0), 48000);
+        CHECK_EQ_INT(pc_sink_max(&pc_dac_caps_sink48, r, 65536), 48000);
+    }
+    for (uint32_t r = 8000; r <= 384000; r += 50) {                            /* the plan on the CX list: a rate it takes, or today's sink plan */
+        uint32_t p = sink_plan(&cx384, r, 0), m = pc_sink_max(&cx384, r, 0);
+        CHECK(!p || pc_dac_has(&cx384, p) || m == 48000);
+        CHECK(!p || p <= m);
+    }
+}
+
+/* USB DAC fix wave (ruling 9): a rate the USB DAC lacks goes through the LOWRATE stage with the DAC's own set as the caps; Bluetooth unchanged */
+static pc_pipe_t usb_plan(const pc_dac_caps_t *s, uint32_t raw, uint32_t *from)
+{
+    pc_plan_args_t a = pc_plan_args(raw, 0, pc_sink_max(s, raw, 0), 384000, 384000);
+    return pc_sink_fix(s, raw, pc_pipe_plan(raw, a.out_max, 0, a.limit_why), from);
+}
+static void test_sink_fix(void)
+{
+    static const uint32_t L48[] = { 48000 }, L3[] = { 44100, 48000, 96000 };
+    const pc_dac_caps_t only48 = { 0, 0, L48, 1, 48000, 0, 0 }, three = { 0, 0, L3, 3, 96000, 0, 0 }, cx = { 0, 0, CX, sizeof CX / sizeof *CX, 384000, 0, 0 };
+    uint32_t from = 1;
+    pc_pipe_t p = usb_plan(&only48, 44100, &from);                             /* 44.1k on a 48k-only dongle: the stage makes 48k */
+    CHECK_EQ_INT(p.pipe, 48000); CHECK_EQ_INT(p.halvings, 0); CHECK_EQ_INT(from, 44100);
+    CHECK(!pc_sink_unsupported(&only48, p.pipe));
+    p = usb_plan(&cx, 32000, &from);                                           /* 32k on the CX31993 list: it takes it, no stage */
+    CHECK_EQ_INT(p.pipe, 32000); CHECK_EQ_INT(from, 0);
+    p = usb_plan(&three, 32000, &from);                                        /* 32k on {44.1, 48, 96}: converted, the same family first */
+    CHECK_EQ_INT(p.pipe, 48000); CHECK_EQ_INT(from, 32000);
+    p = usb_plan(&only48, 88200, &from);                                       /* 88.2k: no halving lands on 48k, one stage from the source */
+    CHECK_EQ_INT(p.pipe, 48000); CHECK_EQ_INT(from, 88200);
+    p = usb_plan(&only48, 96000, &from);                                       /* 96k: the exact halving reaches 48k, no stage */
+    CHECK_EQ_INT(p.pipe, 48000); CHECK_EQ_INT(p.halvings, 1); CHECK_EQ_INT(from, 0);
+    p = usb_plan(&only48, 352800, &from);                                      /* beyond the stage's 1/4 ratio: nothing fits, refused with the reason */
+    CHECK_EQ_INT(from, 0); CHECK(pc_sink_unsupported(&only48, p.pipe));
+    CHECK(!pc_sink_unsupported(&pc_dac_caps_sink48, 44100));                  /* Bluetooth: its resampler takes any rate up to 48k */
+    CHECK(!pc_sink_unsupported(NULL, 44100));
+    CHECK(!pc_sink_converts(&pc_dac_caps_sink48)); CHECK(!pc_sink_converts(NULL)); CHECK(pc_sink_converts(&only48));
+    for (uint32_t r = 8000; r <= 384000; r += 100) {                           /* Bluetooth: the plan exactly as before (no stage) */
+        pc_plan_args_t a = pc_plan_args(r, 0, pc_sink_max(&pc_dac_caps_sink48, r, 0), 384000, 384000);
+        pc_pipe_t q = pc_pipe_plan(r, a.out_max, 0, a.limit_why), f = pc_sink_fix(&pc_dac_caps_sink48, r, q, &from);
+        CHECK(f.pipe == q.pipe && f.halvings == q.halvings && f.why == q.why && from == 0);
+    }
+    CHECK_EQ_INT(pc_sink_mixer_rate(&only48, 44100), 48000);                   /* a mixer (never halved): the stage too */
+    CHECK_EQ_INT(pc_sink_mixer_rate(&cx, 44100), 44100);
+    CHECK_EQ_INT(pc_sink_mixer_rate(&only48, 8000), 0);                        /* nothing within the stage's ratio: refused */
+    CHECK_EQ_INT(pc_sink_mixer_rate(&pc_dac_caps_sink48, 44100), 44100);
+    CHECK_EQ_INT(pc_sink_mixer_rate(NULL, 44100), 44100);
 }
 
 /* FIX3 I1: the stage's source buffer holds PC_UP_SBUF_FRAMES; the audio task reads carry + pc_up_want frames into it. Exactly that size on the heap (ASan), the exact
@@ -218,6 +293,8 @@ int main(void)
 {
     RUN(test_tables);
     RUN(test_ceilings);
+    RUN(test_sink_rates);
+    RUN(test_sink_fix);
     RUN(test_sbuf_bound);
     RUN(test_blocks);
     return 0;

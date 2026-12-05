@@ -53,6 +53,19 @@ static void test_short_gap_does_not_ask(void)
     CHECK_EQ_INT(ticks_until_ask(&p, true, true, 10), 0);
 }
 
+/* USB DAC fix wave: a powered splitter on the OTG side with the USB DAC in it is power without the debug port, but no computer: while the DAC is attached
+ * (pc_plug_hold every tick) nothing asks, also when it attaches a tick or two after the power came; pulled out with the splitter still powering: still no ask
+ * for this plug-in; a real unplug and plug-in asks again */
+static void test_dac_holds_the_port(void)
+{
+    pc_plug_t p = { 0 };
+    CHECK(!pc_plug_tick(&p, true, false));                           /* power first, the DAC enumerates a moment later */
+    for (int i = 0; i < 100; i++) { pc_plug_hold(&p); CHECK(!pc_plug_tick(&p, true, false)); }
+    CHECK_EQ_INT(ticks_until_ask(&p, true, false, 100), 0);         /* the DAC pulled, the splitter still powers */
+    pc_plug_tick(&p, false, false);                                  /* unplugged */
+    CHECK_EQ_INT(ticks_until_ask(&p, true, false, 10), PC_PLUG_ASK_AFTER);
+}
+
 /* USB drive mode (final review I-1): "in use" as soon as the computer has the drive; the storage starts at USB and the first connect sends no event */
 static void test_usb_where(void)
 {
@@ -70,6 +83,7 @@ int main(void)
     RUN(test_replug_asks_again);
     RUN(test_flip_from_debug_side_asks);
     RUN(test_short_gap_does_not_ask);
+    RUN(test_dac_holds_the_port);
     RUN(test_usb_where);
     return 0;
 }

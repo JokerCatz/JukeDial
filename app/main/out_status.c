@@ -15,6 +15,7 @@
 #include "pc/pc_cs43131.h"
 #include "pc/pc_dacmax.h"
 #include "speed_svc.h"
+#include "vol_out.h"
 
 #if defined(BSP_DAC_CS43131) || defined(SIM_FP)
 #define OS_FAKEPOD 1
@@ -151,10 +152,11 @@ void out_status_get(pc_outstat_t *os)
     aud_info_t a;
     audio_svc_info(&a);
     const bt_mode_t m = bt_svc_mode();
-    if (a.sink && m == BT_MODE_HEADPHONES) {
+    const bool usb = vol_out_current() == PC_VOUT_USB;   /* the USB DAC carries the sound (a connected headset in headphones mode does not): not the Bluetooth link (devinfo fix 2) */
+    if (a.sink && !usb && m == BT_MODE_HEADPHONES) {
         bt_with_source(os, a.src_rate, a.src_bits);
         os->fmt = a.fmt; os->src_rate = a.src_rate; os->src_bits = a.src_bits;
-    } else if (a.sink && m == BT_MODE_BROADCAST) {
+    } else if (a.sink && !usb && m == BT_MODE_BROADCAST) {
         memset(os, 0, sizeof *os);
         os->kind = PC_OS_CAST;
         const int q = pc_cast_quality(cfg_int("cast_q", PC_CAST_Q_DEFAULT));

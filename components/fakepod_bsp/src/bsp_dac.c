@@ -277,6 +277,32 @@ int bsp_dac_headphone(void)
 int bsp_dac_drive(void) { return s_ready ? pc_cs_drive_rb(&s_cs) : -1; }
 int bsp_dac_drive_set(void) { return s_cs.cfg_fs; }
 
+/* HPLOAD: both channels' DC load into the caller's arrays (rc as pc_cs_hpload_dc, 1/8 ohm, its flags); the step trace stays on the serial port. inv flips the
+ * headphone detect polarity during the measurement (the pin's polarity is not trusted), back after. ESP_ERR_INVALID_STATE when the DAC is not up (rc PC_CS_ESTATE).
+ * A channel whose block never answered (ELOAD, no flag) ends it: the other one would only wait out the same timeouts (rc stays PC_CS_ESTATE, not measured). So it holds
+ * the caller (the audio task) 6 s at most (two channels of three 1 s waits), 2 s when the block is silent; normally well under a second per channel. */
+esp_err_t bsp_dac_hpload(int inv, int rc[2], uint16_t ohm[2], uint8_t flags[2])
+{
+    for (int ch = 0; ch < 2; ch++) { rc[ch] = PC_CS_ESTATE; ohm[ch] = 0; flags[ch] = 0; }
+    if (!s_ready) { printf("APP dac load: DAC not ready\n"); return ESP_ERR_INVALID_STATE; }
+    for (int ch = 0; ch < 2; ch++) {
+        const int64_t t0 = esp_timer_get_time();
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        const int st = s_cs.state;
+        s_cs.hpl_inv = inv ? 1 : 0;
+        rc[ch] = pc_cs_hpload_dc(&s_cs, ch, &ohm[ch], &flags[ch]);
+        s_cs.hpl_inv = 0;
+        xSemaphoreGive(s_lock);
+        if (rc[ch] == PC_CS_ESTATE) { printf("APP dac load: DAC in state %d, not READY\n", st); break; }
+        printf("APP dac load trace ch=%s inv=%d det_ctl=0x%02X det_st=0x%02X on=0x%02X/%ums dc=0x%02X/%ums off=0x%02X/%ums raw=0x%02X,0x%02X (%u) ms=%lld\n", ch ? "R" : "L", inv ? 1 : 0, s_cs.hpl_det_ctl, s_cs.hpl_det_st,
+               s_cs.hpl_seen[0], s_cs.hpl_ms[0], s_cs.hpl_seen[1], s_cs.hpl_ms[1], s_cs.hpl_seen[2], s_cs.hpl_ms[2], s_cs.hpl_dc1, s_cs.hpl_dc2, (unsigned)((s_cs.hpl_dc1 >> 3) | ((unsigned)s_cs.hpl_dc2 << 5)),
+               (esp_timer_get_time() - t0) / 1000);
+        if (rc[ch] == PC_CS_EIO) { dac_fault("load", rc[ch]); break; }   /* the other channel keeps PC_CS_ESTATE: not measured */
+        if (rc[ch] == PC_CS_ELOAD && !flags[ch]) break;                   /* the block never answered: no second channel of timeouts */
+    }
+    return ESP_OK;
+}
+
 void bsp_dac_dump(void)
 {
     uint8_t hp = 0, ch = 0;

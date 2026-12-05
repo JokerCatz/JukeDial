@@ -35,6 +35,7 @@ const ui_help_t HELP_SETTINGS = {
                "FakePod 的螢幕是 OLED，久亮會烙印，所以閒置一段時間後一定會關掉，沒有「常亮」選項；音樂照常播放，按鍵或碰一下螢幕就亮\n\n"
                "上面每個 QR 是一個網址：第一個是主要網址，其餘是備用（GitHub、Gitee）。主要網址打不開就掃下一個；網址清單在卡上 app.txt 的 setup_url，用空白隔開，最多 4 個\n\n"
                "隨身碟：插頭翻面插\n\n"
+               "小尾巴（USB DAC）：插上就自動改從它出聲，拔掉會暫停並回到本機的輸出。同一時間只有一個輸出在響，是最後接上的那個：小尾巴插著時連上藍牙耳機就換耳機，耳機斷了再回小尾巴。小尾巴用本機的音量，有自己記住的一個值。圓屏要插在隨身碟那一面（設定面翻過來），插在設定面不會出聲。有線的最高取樣率設定不管小尾巴\n\n"
                "震動：本機只有開或關，強度與長度在網頁\n\n"
                "網頁上還有：音量上限、每格音量、ReplayGain、封面、相簿、廣播品質等細項，以及進階選項\n\n"
                "有線最高取樣率：耳機孔輸出最高到這個值，更高要看 DAC 吃不吃得下；超過的曲目會降到這個值，下一首起生效\n\n"
@@ -48,6 +49,7 @@ const ui_help_t HELP_SETTINGS = {
                "The FakePod screen is OLED, which burns in if it stays lit, so it always turns off after a while idle and has no always-on option. Music keeps playing; a key press or a touch lights it again\n\n"
                "Each QR above is one address: the first is the main one, the others are mirrors (GitHub, Gitee). If the main one does not open, scan the next. The list is setup_url in app.txt on the card, split by spaces, up to 4\n\n"
                "USB drive: flip the plug\n\n"
+               "USB DAC dongle: plug it in and the sound moves to it; pull it out and playback pauses and goes back to the device's own output. Only one output plays at a time, the last one connected: a Bluetooth headset that connects while the dongle is in takes over, and when the headset goes the dongle plays again. The dongle uses the device's volume, with its own remembered value. On the round board it goes in the USB drive side (the settings side flipped); on the settings side it stays silent. The wired maximum sample rate setting does not apply to the dongle\n\n"
                "Haptics: on or off here; the strength and the length are on the web page\n\n"
                "More on the web page: the volume limit, the volume change per step, ReplayGain, covers, the album wall, the cast quality and an advanced block\n\n"
                "Wired max rate: the headphone jack plays up to this rate, and higher values depend on what the DAC can take. A track above it is halved to it, from the next track on\n\n"
@@ -96,6 +98,26 @@ static int cardtest_body(char *b, size_t n, bool zh, int arg)
 }
 
 const ui_help_t HELP_CARDTEST = { .id = "cardtest", .title_zh = "記憶卡診斷", .title_en = "Card diagnostics", .body_fn = cardtest_body };
+
+/* 裝置資訊頁 (plan 2026-12-06-device-info): raw values only, what refreshes how often, the headphone measurement (FakePod CS43131: DS Table 3-7 accuracy, 8-1200 ohm) */
+const ui_help_t HELP_DEVINFO = {
+    .id = "devinfo",
+    .title_zh = "裝置資訊", .title_en = "Device info",
+    .body_zh = "這頁照實顯示機器現在的數值，不幫數字下判斷，只做單位換算（位元組換成 KB／MB／GB、mV 換成 V、秒換成時分、kHz 換成 MHz、1/8 Ω 換成小數）\n\n"
+               "大部分數值每 2 秒更新；記憶卡的容量與剩餘空間、時鐘晶片在背景讀，打開時讀一次，之後每 10 秒一次。離開這頁就停，什麼都不存\n\n"
+               "記憶卡容量用十進位（和卡上的標示一樣），Flash、記憶體與分割區用二進位（1 KB = 1024 位元組）\n\n"
+               "這頁不能改任何東西：要調亮度、方向、輸出，到設定裡原本那一頁。不顯示 Wi-Fi 網路名稱和 MAC 位址\n\n"
+               "耳機阻抗（方屏）：點兩下才量。量的時候耳機擴大器必須關掉，所以播放會暫停約 2 秒，量完接著播；建議先把耳機拿下來。每個聲道顯示晶片量到的直流阻抗，到 1/8 Ω\n\n"
+               "晶片的量測範圍是 8–1200 Ω，手冊寫的準確度是 ±10 %、±1 Ω。範圍外（沒插耳機也是）寫「超出量測範圍」；兩種偵測極性都沒有結果寫「讀不到」；晶片沒回應寫「量測失敗」；系統正忙時不量，寫「沒量」。用藍牙或 USB DAC 輸出時不能量\n\n"
+               "量測結果只留在這頁，離開就消失，不會存下來",
+    .body_en = "This page shows the device's values as they are, with no verdicts; only the units are converted (bytes to KB / MB / GB, mV to V, seconds to hours and minutes, kHz to MHz, 1/8 ohm to a decimal)\n\n"
+               "Most values refresh every 2 seconds. The card's capacity and free space and the clock chip are read in the background: once when the page opens, then every 10 seconds. Leaving the page stops it all; nothing is stored\n\n"
+               "The card size is decimal (as printed on the card); flash, memory and partitions are binary (1 KB = 1024 bytes)\n\n"
+               "Nothing can be changed here: brightness, orientation and outputs are set on their own settings pages. The Wi-Fi network name and the MAC address are not shown\n\n"
+               "Headphone impedance (FakePod): two taps to measure. The headphone amplifier must be off while measuring, so playback pauses for about 2 seconds and then plays on; take the headphones off first. Each channel shows the DC resistance the chip measured, to 1/8 ohm\n\n"
+               "The chip measures 8-1200 ohm; its datasheet gives the accuracy as ±10 %, ±1 ohm. Outside that range (nothing plugged in too) reads \"outside the measurement range\"; no result with either detect polarity reads \"no reading\"; a chip that does not answer reads \"measurement failed\"; when the system is busy nothing is measured and it reads \"not measured\". It cannot measure while Bluetooth or the USB DAC is the output\n\n"
+               "The result stays on this page only: it is gone when you leave and never stored",
+};
 
 const ui_help_t HELP_FX = {
     .id = "fx",
@@ -545,6 +567,7 @@ const ui_help_t *const UI_HELPS[] = {
     &HELP_RATETEST,
     &HELP_CARD,
     &HELP_CARDTEST,
+    &HELP_DEVINFO,
     &HELP_GAMES,
     &HELP_SFXBANK,
     &HELP_TUNER,

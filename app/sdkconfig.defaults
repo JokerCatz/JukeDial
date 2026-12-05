@@ -64,6 +64,8 @@ CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6
 CONFIG_TINYUSB_MSC_ENABLED=y
 CONFIG_TINYUSB_HID_COUNT=1
 CONFIG_TINYUSB_CDC_COUNT=0
+# USB DAC (小尾巴, usb_dac.c, normal player boot): UAC2 config descriptors are ~422 B, the default 256 fails enumeration (NightStandNano spike 2026-11-24)
+CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048
 CONFIG_LV_USE_QRCODE=y
 CONFIG_FX_VELVET_ROOM=y
 # https radio (2026-11-16, the trade-off notes): mbedTLS buffers in PSRAM (~3 KB internal per connection instead of ~25 KB; PEERM-report) + the root-cert bundle (~+72 KB flash).

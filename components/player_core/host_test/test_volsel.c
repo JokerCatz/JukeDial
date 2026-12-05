@@ -33,6 +33,16 @@ static void test_defaults_and_clamp(void)
     CHECK_STR(pc_volsel_name(PC_VOUT_SPEAKER, NULL, nm, sizeof nm), "speaker");
 }
 
+static void test_usb(void)
+{
+    CHECK_EQ_INT(PC_VOLSEL_USB_DEFAULT, 33);
+    CHECK_EQ_INT(pc_volsel_usb(-1, 100), 33);                 /* nothing stored: the default */
+    CHECK_EQ_INT(pc_volsel_usb(90, 50), 50);                  /* volume_max clamps it at read */
+    CHECK(!pc_volsel_is_wired_value(PC_VOUT_USB));            /* the USB DAC has its own value */
+    char nm[20];
+    CHECK_STR(pc_volsel_name(PC_VOUT_USB, NULL, nm, sizeof nm), "usb");
+}
+
 static void test_store(void)
 {
     char l[PC_VOLSEL_TEXT] = "";
@@ -171,6 +181,7 @@ static void test_hold(void)
 int main(void)
 {
     RUN(test_defaults_and_clamp);
+    RUN(test_usb);
     RUN(test_store);
     RUN(test_lru_bound);
     RUN(test_broken_text);

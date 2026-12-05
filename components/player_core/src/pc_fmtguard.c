@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 /* The card format guard and plan (pc_fmtguard.h). */
 #include "pc/pc_fmtguard.h"
+#include "pc/pc_size.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -136,14 +137,7 @@ void pc_fmt_mbr(const pc_fmt_plan_t *p, uint32_t disk_sig, uint8_t sec[512])
     sec[511] = 0xAA;
 }
 
-void pc_fmt_size_label(uint64_t bytes, char *b, size_t n)
-{
-    if (!n) return;
-    if (bytes < 1000000000ull) { snprintf(b, n, "%u MB", (unsigned)((bytes + 500000) / 1000000)); return; }
-    uint64_t tenths = (bytes + 50000000ull) / 100000000ull;
-    if (tenths < 1000) snprintf(b, n, "%u.%u GB", (unsigned)(tenths / 10), (unsigned)(tenths % 10));
-    else snprintf(b, n, "%llu GB", (unsigned long long)((bytes + 500000000ull) / 1000000000ull));
-}
+void pc_fmt_size_label(uint64_t bytes, char *b, size_t n) { pc_fmt_size(b, n, bytes, PC_SI, PC_SIZE_MB); }   /* the shared formatter (pc_size): decimal, whole MB at the least */
 
 bool pc_fmt_same_card(const pc_fmt_card_t *shown, const pc_fmt_card_t *now)
 {

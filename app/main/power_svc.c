@@ -36,7 +36,9 @@ pc_power_t power_svc_state(void) { return s_state; }
 #define PMU_POLL_MS 1000
 static EXT_RAM_BSS_ATTR volatile int s_pct1;   /* percent + 1 (0 = unknown): zero-initialised so it lives in PSRAM, not .sbss */
 static EXT_RAM_BSS_ATTR volatile bool s_chg;
+static EXT_RAM_BSS_ATTR volatile int s_mv1;    /* mV + 1 (0 = unknown) */
 int  power_svc_batt_pct(void) { return s_pct1 - 1; }
+int  power_svc_batt_mv(void) { return s_mv1 - 1; }
 bool power_svc_charging(void) { return s_chg; }
 static void pmu_task(void *arg)
 {
@@ -48,6 +50,7 @@ static void pmu_task(void *arg)
             failed = false;
             const pc_power_t n = a.vbus || !a.batt ? PC_PWR_USB : PC_PWR_BATT;   /* no cell and running = it is the plug that powers it */
             s_pct1 = a.pct + 1;
+            s_mv1 = a.batt && a.vbat_mv > 0 ? a.vbat_mv + 1 : 0;   /* no cell (or its ADC off): -1, not "0 mV" */
             s_chg = a.dir == PC_AXP_CHARGING;
             if (n != s_state) { s_state = n; printf("APP power state=%s pct=%d vbat=%d chg=%s\n", n == PC_PWR_USB ? "usb" : "batt", a.pct, a.vbat_mv, pc_axp_chg_name(a.chg_state)); }
         } else if (!failed) { failed = true; printf("APP power pmu read failed\n"); }
@@ -57,6 +60,7 @@ static void pmu_task(void *arg)
 #else
 int  power_svc_batt_pct(void) { return -1; }
 bool power_svc_charging(void) { return false; }
+int  power_svc_batt_mv(void) { return -1; }
 #endif
 
 static void hist_add(hist_t *h, int raw)

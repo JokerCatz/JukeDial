@@ -7,7 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-#include "esp_app_desc.h"
+#include "devinfo.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_private/panic_internal.h"
@@ -150,7 +150,7 @@ void crashlog_flush(bool sd_ok)
         return;
     }
     char line[256];
-    int n = pc_crash_format(&s_pending, (int)(s_pending_reason & 0xFFFFu), esp_app_get_description()->version, line, sizeof line);
+    int n = pc_crash_format(&s_pending, (int)(s_pending_reason & 0xFFFFu), devinfo_fw(), line, sizeof line);
     s_pending.magic = 0;                              /* before any file access: a fault while writing never repeats */
     int test = s_boot_test;
     s_boot_test = T_NONE;

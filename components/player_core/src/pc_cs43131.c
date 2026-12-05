@@ -40,6 +40,13 @@
 #define R_HPDET_ST   0x0D0001u   /* bit6 plug (debounced), bit5 unplug (debounced) */
 #define R_INT_ST     0x0F0000u   /* sticky, read to clear: bit4 XTAL_READY, bit3 XTAL_ERROR, bit0 PDN_DONE */
 #define R_INT_MASK   0x0F0010u
+#define R_HP_LOAD1   0x0E0000u   /* HPLOAD_EN bit7, CHN_SEL bit4 (1 = right), AC_START bit1, DC_START bit0 (Linux cs43130.h) */
+#define R_HP_MEAS1   0x0E0003u
+#define R_HP_MEAS2   0x0E0004u
+#define R_HP_DC1     0x0E000Du   /* DC result in 1/8 ohm: (DC2 << 8) | DC1 (DS 7.5.16: DC1[2:0] = 0.5 / 0.25 / 0.125) */
+#define R_HP_DC2     0x0E000Eu
+#define R_INT_ST4    0x0F0003u   /* sticky, read to clear: bit7 NO_DC, bit6 UNPLUG, bit4 OOR, bit2 DC done, bit1 OFF, bit0 ON */
+#define R_INT_MASK4  0x0F0013u
 
 #define PDN_XTAL 0x08
 #define PDN_PLL  0x04
@@ -441,4 +448,65 @@ int pc_cs_headphone(pc_cs_t *c)
     if (v & 0x40) c->plugged = 1;
     else if (v & 0x20) c->plugged = 0;
     return c->plugged;
+}
+
+/* HPLOAD: the Linux driver's CS43131 sequence (cs43130_imp_meas, hpload_seq2, DC only): unmask, enable (ON), DC start on the channel (DC or a fail bit), disable (OFF), mask.
+ * INT is not wired: INT_STATUS_4 is polled (10 ms) and its sticky bits are collected, 1 s per step at most (the driver's wait per interrupt; on the board
+ * 2026-12-06 a whole two-channel measurement with the DAC down and up paused the sound for about 2 s). Worst case per channel: three bounded waits (ON, DC, OFF), 3 s; a block that never answers: ON + OFF, 2 s. */
+#define HPLOAD_FAIL 0xD0u
+static int hpload_wait_t(pc_cs_t *c, uint8_t want, uint8_t *seen, int step)
+{
+    int i = 0;
+    for (; i < 100; i++) {
+        uint8_t st = 0;
+        TRY(rd(c, R_INT_ST4, &st));
+        *seen |= st;
+        if (*seen & (want | HPLOAD_FAIL)) break;
+        ms(c, 10);
+    }
+    c->hpl_seen[step] = *seen; c->hpl_ms[step] = (uint16_t)(i * 10);
+    return PC_CS_OK;
+}
+#define hpload_wait(c, want, seen) hpload_wait_t(c, want, seen, (want) == 0x01 ? 0 : (want) == 0x04 ? 1 : 2)
+
+int pc_cs_hpload_dc(pc_cs_t *c, int ch, uint16_t *ohm, uint8_t *flags)   /* *ohm: 1/8 ohm units */
+{
+    *ohm = 0; *flags = 0;
+    if (c->state != PC_CS_READY || ch < 0 || ch > 1) return PC_CS_ESTATE;   /* playing: the amp is up and HPLOAD_EN must not be set (DS 4.5.2) */
+    const uint8_t sel = ch ? 0x10 : 0x00;
+    uint8_t st = 0, seen = 0;
+    int rc = PC_CS_ELOAD;
+    memset(c->hpl_seen, 0, sizeof c->hpl_seen); memset(c->hpl_ms, 0, sizeof c->hpl_ms);
+    TRY(rd(c, R_HPDET_CTL, &c->hpl_det_ctl));
+    if (c->hpl_inv) { TRY(w(c, R_HPDET_CTL, (uint8_t)((c->hpl_det_ctl ^ 0x20) & ~0x07))); ms(c, 50); }   /* the retry: the detect polarity (bit 5) flipped against the one in use
+                                                                                                     * (LAB lab_dac_hp_inv included), no debounce (bits 2:0) */
+    TRY(rd(c, R_HPDET_ST, &c->hpl_det_st));
+    TRY(rd(c, R_INT_ST4, &st));                          /* clear old events */
+    TRY(w(c, R_INT_MASK4, 0xFF));
+    TRY(w(c, R_HP_MEAS1, 0)); TRY(w(c, R_HP_MEAS2, 0));
+    TRY(w(c, R_INT_MASK4, 0x00));
+    int e = w(c, R_HP_LOAD1, 0x80);
+    if (!e) e = hpload_wait(c, 0x01, &seen);
+    if (!e && (seen & 0x01) && !(seen & HPLOAD_FAIL)) {
+        seen = 0;
+        e = w(c, R_HP_LOAD1, (uint8_t)(0x80 | sel));
+        if (!e) e = w(c, R_HP_LOAD1, (uint8_t)(0x81 | sel));
+        if (!e) e = hpload_wait(c, 0x04, &seen);
+        c->hpl_dc1 = c->hpl_dc2 = 0;
+        if (!e && (seen & 0x04)) {                                         /* DC done: the result registers, read once for the trace (also with a fail bit) and the value */
+            e = rd(c, R_HP_DC1, &c->hpl_dc1);
+            if (!e) e = rd(c, R_HP_DC2, &c->hpl_dc2);
+            if (!e && !(seen & HPLOAD_FAIL)) { *ohm = (uint16_t)(((uint16_t)c->hpl_dc2 << 8) | c->hpl_dc1); rc = PC_CS_OK; }   /* integer (dc2 << 5 | dc1 >> 3) and dc1[2:0] eighths, kept together */
+        }
+    }
+    *flags = rc == PC_CS_OK ? 0 : (uint8_t)(seen & HPLOAD_FAIL);
+    uint8_t off = 0;                                     /* always: the block off (wait for OFF, bounded), interrupts masked */
+    const int e2 = w(c, R_HP_LOAD1, (uint8_t)(0x80 | sel));
+    const int e3 = w(c, R_HP_LOAD1, 0x00);
+    if (!e2 && !e3) hpload_wait(c, 0x02, &off);
+    const int e4 = w(c, R_INT_MASK4, 0xFF);
+    w(c, R_HP_MEAS1, 0); w(c, R_HP_MEAS2, 0);
+    if (c->hpl_inv) w(c, R_HPDET_CTL, c->hpl_det_ctl);   /* the detect as it was */
+    if (e || e2 || e3 || e4) return PC_CS_EIO;
+    return rc;
 }

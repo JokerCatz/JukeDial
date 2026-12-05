@@ -197,7 +197,8 @@ void ui_cast_sink(void *arg)
     s_sink_sess++;                                       /* fix 2 (N2): a new sink session */
     hp_rsq_sink(on);
     if (on) audio_svc_set_remote_volume(NULL);           /* defence in depth: a broadcast is never at the headphones' unity */
-    vol_out_switch(on ? PC_VOUT_CAST : PC_VOUT_WIRED, NULL, on ? hp_sink : NULL);   /* BTVOL: the broadcast keeps the wired value (as before the split); the same ordered path */
+    if (on) vol_out_switch(PC_VOUT_CAST, NULL, hp_sink, &pc_dac_caps_sink48);   /* BTVOL: the broadcast keeps the wired value (as before the split); the same ordered path */
+    else out_pick_cast_end();                            /* back to the USB DAC if it was plugged meanwhile (out_pick.c), else the jack */
     player_ctl_changed();
 }
 

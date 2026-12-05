@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "pc/pc_lowrate.h"
 
 /* SIM_STATE (env, "key=value;key=value"): batt, charging, bt, sd. Read at each call so tests can change it. */
 int         sim_state_int(const char *key, int def);
@@ -23,7 +24,7 @@ bool    fake_audio_dac(const char *args);                    /* fake_audio_svc.c
 uint32_t fake_audio_mixer_rate(void);                        /* fake_audio_svc.c: the playing mixer's rate (0 none): the external mode's sound card simulation pulls its blocks */
 int     fake_audio_pull(float *buf, int frames, uint32_t rate);   /* fake_audio_svc.c: one block: the mixer's render, then the post hook */
 bool    fake_audio_hw(uint32_t hz);                          /* fake_audio_svc.c: simhw <hz> (the fake DAC clock ceiling) */
-bool    fake_audio_sink(bool on);                            /* fake_audio_svc.c: simsink 1|0 (and audio_svc_set_sink) */
+bool    fake_audio_sink(const pc_dac_caps_t *rates);         /* fake_audio_svc.c: simsink 1|0 (&pc_dac_caps_sink48 | NULL; and audio_svc_set_sink) */
 void    fake_audio_blocks(bool run);                         /* fake_audio_svc.c: simblock 0|1 (BTVOL: the audio task makes no block / makes blocks again) */
 bool    fake_radio_cmd(const char *arg);                     /* fake_radio_svc.c: simradio giveup */
 bool    fake_noise_set(const char *arg);                     /* fake_noise_engine.c: simnoise <scenes> <layers of scene 0> [custom] | own | ? */
@@ -56,6 +57,7 @@ bool    fake_ext_uac_cmd(const char *arg);                   /* fake_ext_uac.c: 
 bool    fake_ext_cmd(const char *arg);                       /* fake_usb_mode.c: ext key|layer|cfg|eject|reload|state (--mode ext) */
 void    fake_ext_start(void);                                /* fake_usb_mode.c: the mode start of --mode ext: config read, the HID sender timer */
 bool    fake_usb_cmd(const char *arg);                       /* fake_usb_mode.c: simusb mount|eject|unplug|typed (--mode usb: the computer's side) */
+bool    fake_usb_dac_cmd(const char *arg);                   /* fake_usb_dac.c: simusb plug [nodac]|unplug (the player boot: the USB DAC on the OTG side) */
 void    fake_imu_set(int px, int py);                        /* fake_imu_svc.c (F1b): the tilt source answers with this vector (percent each, clamped to the unit circle); the first call makes it present */
 void    fake_imu_moving(bool on);                            /* the simulated device is moving: imu_svc_zero fails (the "hold still" message) */
 void    fake_imu_off(void);                                  /* absent again (the 傾斜 rule is hidden for the next page, the page keeps what it offered) */

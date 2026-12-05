@@ -10,3 +10,4 @@ void power_svc_hist_reset(void);     /* console "power reset" */
  * the source only, as before). -1 also on a FakePod without a battery (the schematic shows no connector) or before the first read. */
 int  power_svc_batt_pct(void);
 bool power_svc_charging(void);
+int  power_svc_batt_mv(void);       /* the cell voltage the AXP2101 read last (mV); -1 on the round board (its ADC sees the rail, uncalibrated), without a cell, or before the first read */

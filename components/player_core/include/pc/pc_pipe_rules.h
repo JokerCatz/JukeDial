@@ -13,9 +13,12 @@ extern "C" {
 
 /* out_max and the reason that set it, for the output of the moment. cap = the user's ceiling (PC_AUDIO_MAX_RATE until T6), hw_cap = this boot's
  * clock ceiling (lowered by a refused clock). A wired pipeline above 48k needs a clock row (pc_i2s_clk_for): any other rate there (64 kHz, say)
- * is planned as for a crystal-only DAC (48k, why clock). raw and burst are the source's (the no-row rule looks at the plan they give). */
+ * is planned as for a crystal-only DAC (48k, why clock). raw and burst are the source's (the no-row rule looks at the plan they give).
+ * sink_max (USB DAC plan, Task 4): 0 = the wired DAC; otherwise the output is a sink and this is its ceiling for this source (Bluetooth and the
+ * broadcast: 48000; the USB DAC: pc_sink_max, pc/pc_lowrate.h): out_max = sink_max (at most PC_AUDIO_MAX_RATE), why sink; the wired ceilings
+ * and the clock rows do not apply to a sink. */
 typedef struct { uint32_t out_max; uint8_t limit_why; } pc_plan_args_t;
-pc_plan_args_t pc_plan_args(uint32_t raw, uint32_t burst, bool sink, uint32_t cap, uint32_t hw_cap);
+pc_plan_args_t pc_plan_args(uint32_t raw, uint32_t burst, uint32_t sink_max, uint32_t cap, uint32_t hw_cap);
 /* The wired DAC rates a board takes (pc_dac_caps_t) and what is done with a rate outside them: pc/pc_lowrate.h. */
 
 /* The clock ceiling after the user changed the wired ceiling (dac_max_rate, hires T6 fix 1): raising it re-arms the DAC (PC_AUDIO_MAX_RATE: tried once more
@@ -42,9 +45,9 @@ pc_join_t pc_join_kind(uint32_t raw_a, pc_pipe_t plan_a, uint32_t raw_b, pc_pipe
 const char *pc_join_name(pc_join_t k);           /* "gapless" "seamless" "rate change"; "?" for anything else */
 
 /* hires T10b fix 1, the look-ahead of the Bluetooth resampler: the rate a source of raw rate `raw` (and its burst) is planned at for a sink
- * (pc_plan_args(raw, burst, sink, ...) then pc_pipe_plan, as audio_svc.c plans it once the sink is on), i.e. the input rate of the sink's resampler;
- * 0 when raw is 0 or the plan refuses it. The builder pairs it with the link rate for the queued next track (audio_svc_info().next_rate). */
-uint32_t pc_sink_pipe_rate(uint32_t raw, uint32_t burst);
+ * whose ceiling is sink_max (pc_plan_args(raw, burst, sink_max, ...) then pc_pipe_plan, as audio_svc.c plans it once the sink is on), i.e. the input rate of the sink's resampler;
+ * 0 when raw is 0 or the plan refuses it. The builder pairs it with the link rate for the queued next track (audio_svc_info().next_rate); Bluetooth: sink_max 48000. */
+uint32_t pc_sink_pipe_rate(uint32_t raw, uint32_t burst, uint32_t sink_max);
 /* fix 2 (review m4): the builder's two hints from audio_svc_info, one rule for bt_svc.c and the simulator's model. on = a sink is on (no hints
  * otherwise); now = (pipe_rate, link) while a source is loaded and its pipeline is a rate a sink takes as is (<= 48k); next = the queued next
  * track's sink rate (pc_sink_pipe_rate) with the link; {0, 0} where there is none. */
@@ -54,6 +57,9 @@ void pc_rsq_hints(bool on, uint32_t src_rate, uint32_t pipe_rate, uint32_t next_
  * block was made at the rate the channel runs (brate == s_rate); otherwise it is dropped and the task waits (10 ms). */
 typedef enum { PC_BLOCK_SINK, PC_BLOCK_WRITE, PC_BLOCK_DROP_WAIT } pc_block_out_t;
 pc_block_out_t pc_block_route(bool sink, bool channel_up, uint32_t brate, uint32_t s_rate);
+/* USB DAC fix wave: how long a sink waits when it drops a block (no device, a refused rate): the block's own length (at least 1 ms; 10 ms when the rate is unknown),
+ * so the audio task keeps real time as the DROP_WAIT rule does (the decoder never races through a track in silence) */
+uint32_t pc_sink_drop_ms(int frames, uint32_t rate);
 
 #ifdef __cplusplus
 }

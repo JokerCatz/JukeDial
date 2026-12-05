@@ -33,7 +33,7 @@
 #include "pc/pc_speed.h"
 
 enum { R_SLEEP, R_AUTOOFF, R_THEME, R_STYLE, R_NOWFP, R_COVERS, R_BRIGHT, R_HAPTIC, R_TOYSFX, R_BTAUDIO, R_WIRED,   /* BTAUDIO: two groups, each its own page (the wired ceiling / hard limit moved into R_WIRED) */
-       R_XFADE, R_AMIGA, R_RATETEST, R_CARDTEST, R_WIFI, R_USB, R_REBOOT, R_RESCAN, R_LANG, R_ROTATE, R_EXPERIMENTAL, R_CPUCLK, R_TOUR, R_TIME, R_DIAG, R_N };
+       R_XFADE, R_AMIGA, R_RATETEST, R_CARDTEST, R_WIFI, R_USB, R_REBOOT, R_RESCAN, R_LANG, R_ROTATE, R_EXPERIMENTAL, R_CPUCLK, R_TOUR, R_TIME, R_DIAG, R_DEVINFO, R_N };
 static lv_obj_t *s_rows[R_N], *s_col;
 EXT_RAM_BSS_ATTR static lv_obj_t *s_card;         /* Card unusable (cardfmt): the first row, only while the card may be formatted; PSRAM (no internal RAM) */
 static const int SLEEP_STEPS[] = { 0, 15, 30, 60, 90 };
@@ -44,7 +44,7 @@ static const char *const ROW_ICON[R_N] = {
     [R_SLEEP] = UI_ICON_L_MOON, [R_THEME] = UI_ICON_L_THEME, [R_STYLE] = UI_ICON_L_STYLE, [R_NOWFP] = UI_ICON_L_DISC, [R_COVERS] = UI_ICON_L_PHOTO, [R_BRIGHT] = UI_ICON_L_BRIGHT,
     [R_HAPTIC] = UI_ICON_L_VIBRATE, [R_TOYSFX] = UI_ICON_L_TOYSFX, [R_BTAUDIO] = UI_ICON_L_BLUETOOTH, [R_WIRED] = UI_ICON_L_WIRED, [R_XFADE] = UI_ICON_L_CROSSFADE, [R_AMIGA] = UI_ICON_L_MUSIC,
     [R_RATETEST] = UI_ICON_L_GAUGE, [R_CARDTEST] = UI_ICON_L_SD, [R_WIFI] = UI_ICON_L_WIFI, [R_USB] = UI_ICON_L_USB, [R_REBOOT] = UI_ICON_L_REBOOT, [R_RESCAN] = UI_ICON_L_RESCAN,
-    [R_LANG] = UI_ICON_L_LANG, [R_ROTATE] = UI_ICON_L_ROTATE, [R_EXPERIMENTAL] = UI_ICON_L_WARN, [R_CPUCLK] = UI_ICON_L_WARN, [R_TOUR] = UI_ICON_L_TOUR, [R_TIME] = UI_ICON_L_CLOCK, [R_AUTOOFF] = UI_ICON_L_MOON, [R_DIAG] = UI_ICON_L_SD,
+    [R_LANG] = UI_ICON_L_LANG, [R_ROTATE] = UI_ICON_L_ROTATE, [R_EXPERIMENTAL] = UI_ICON_L_WARN, [R_CPUCLK] = UI_ICON_L_WARN, [R_TOUR] = UI_ICON_L_TOUR, [R_TIME] = UI_ICON_L_CLOCK, [R_AUTOOFF] = UI_ICON_L_MOON, [R_DIAG] = UI_ICON_L_SD, [R_DEVINFO] = UI_ICON_L_INFO,
 };
 
 /* The categories: the top page lists six, each opens scr_setgroup with only its rows (same row code). A row hidden on a board stays hidden. */
@@ -55,7 +55,7 @@ static const int8_t GROUP_ROWS[G_N][7] = {
     [G_POWER] = { R_SLEEP, R_AUTOOFF, -1 },
     [G_CARDCONN] = { R_RESCAN, R_COVERS, R_CARDTEST, R_USB, R_WIFI, -1 },
     [G_ADVANCED] = { R_RATETEST, R_EXPERIMENTAL, R_CPUCLK, R_DIAG, -1 },
-    [G_SYSTEM] = { R_TIME, R_TOUR, R_REBOOT, -1 },
+    [G_SYSTEM] = { R_DEVINFO, R_TIME, R_TOUR, R_REBOOT, -1 },   /* 裝置資訊 first */
 };
 static const char *const GROUP_KEY[G_N] = { "display", "sound", "power", "card", "advanced", "system" };
 static const char *const GROUP_ICON[G_N] = { UI_ICON_L_BRIGHT, UI_ICON_L_WIRED, UI_ICON_L_MOON, UI_ICON_L_SD, UI_ICON_L_GAUGE, UI_ICON_L_REBOOT };
@@ -72,7 +72,7 @@ static const char *group_name(int g)
 }
 static int group_of(int r) { for (int g = 0; g < G_N; g++) for (int k = 0; GROUP_ROWS[g][k] >= 0; k++) if (GROUP_ROWS[g][k] == r) return g; return 0; }
 /* rows that open another page (or the Wi-Fi help page) or are system actions: UI_SYS, the value rows keep UI_PANEL */
-static bool row_opens(int r) { return r == R_BTAUDIO || r == R_WIRED || r == R_COVERS || r == R_CARDTEST || r == R_RATETEST || r == R_TOUR || r == R_TIME || r == R_WIFI || r == R_RESCAN || r == R_USB || r == R_REBOOT; }
+static bool row_opens(int r) { return r == R_BTAUDIO || r == R_WIRED || r == R_COVERS || r == R_CARDTEST || r == R_RATETEST || r == R_TOUR || r == R_TIME || r == R_WIFI || r == R_RESCAN || r == R_USB || r == R_REBOOT || r == R_DEVINFO; }
 EXT_RAM_BSS_ATTR static lv_obj_t *s_tcol, *s_cat[G_N];   /* the top page's list and category rows (the group page owns s_col / s_rows) */
 static int8_t s_group;                                    /* the group page now built (console key routing) */
 
@@ -122,6 +122,7 @@ static void refresh(void)
             break;
         }
         case R_TIME: snprintf(b, sizeof b, "%s", T(S_SET_TIME) /* Set time */); break;   /* opens its page */
+        case R_DEVINFO: snprintf(b, sizeof b, "%s", T(S_DI_TITLE) /* 裝置資訊 */); break;   /* opens the read-only device info page */
         case R_TOUR: snprintf(b, sizeof b, "%s", T(S_TOUR_REPLAY) /* Gesture tutorial */); break;   /* GS: plays the gesture tutorial again */
         default: snprintf(b, sizeof b, "%s", T(S_RESCAN_LIBRARY) /* Rescan library */); break;
         }
@@ -192,6 +193,7 @@ static void row_cb(lv_event_t *e)
     if (r == R_BTAUDIO) { ui_push(&scr_btaudio, NULL); return; }
     if (r == R_WIRED) { ui_push(&scr_wiredout, NULL); return; }
     if (r == R_TIME) { ui_push(&scr_timeset, NULL); return; }
+    if (r == R_DEVINFO) { ui_push(&scr_devinfo, NULL); return; }
     if (r == R_WIFI) {
         ui_help_open(&HELP_WIFI);                                  /* the QR and the address: the name and password are typed on the computer */
         return;
@@ -283,7 +285,7 @@ static const struct { const char *key; int row; } KEYS[] = {
     { "sleep", R_SLEEP }, { "theme", R_THEME }, { "style", R_STYLE }, { "nowfp", R_NOWFP }, { "covers", R_COVERS }, { "bright", R_BRIGHT },
     { "haptic", R_HAPTIC }, { "toysfx", R_TOYSFX }, { "btaudio", R_BTAUDIO }, { "wired", R_WIRED },
     { "xfade", R_XFADE }, { "amiga", R_AMIGA }, { "ratetest", R_RATETEST }, { "cardtest", R_CARDTEST },
-    { "wifi", R_WIFI }, { "usb", R_USB }, { "reboot", R_REBOOT }, { "rescan", R_RESCAN }, { "lang", R_LANG }, { "rotate", R_ROTATE }, { "experimental", R_EXPERIMENTAL }, { "cpuclk", R_CPUCLK }, { "tour", R_TOUR }, { "time", R_TIME }, { "autooff", R_AUTOOFF }, { "diag", R_DIAG },
+    { "wifi", R_WIFI }, { "usb", R_USB }, { "reboot", R_REBOOT }, { "rescan", R_RESCAN }, { "lang", R_LANG }, { "rotate", R_ROTATE }, { "experimental", R_EXPERIMENTAL }, { "cpuclk", R_CPUCLK }, { "tour", R_TOUR }, { "time", R_TIME }, { "autooff", R_AUTOOFF }, { "diag", R_DIAG }, { "devinfo", R_DEVINFO },
 };
 void scr_settings_tap_key(const char *key)
 {

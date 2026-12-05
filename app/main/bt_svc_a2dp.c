@@ -1180,7 +1180,7 @@ void ui_hp_stream(void *arg)                      /* LVGL: route the player's ou
     s_hw = s_hr = 0;
     s_sink_sess++;                                       /* fix 2 (N2): a new sink session */
     hp_rsq_sink(on);
-    vol_out_switch(on ? PC_VOUT_BT : PC_VOUT_WIRED, s_hp_bda, on ? hp_sink : NULL);   /* BTVOL: this headset's own volume (or the wired one back), in the safe order, and the sink */
+    out_pick_bt(on, s_hp_connected && !s_hp_leaving, s_hp_bda, hp_sink);   /* the last connected of the headset and the USB DAC plays (out_pick.c; linked: a suspend, not a new connection); BTVOL: through vol_out_switch, each its own volume, in the safe order */
     player_ctl_changed();
 }
 

@@ -12,9 +12,10 @@
 #include "pc/pc_id3.h"
 #include "screens.h"
 #include "ui_kit.h"
+#include "ui_theme.h"
 
 static lv_obj_t *s_col;
-static EXT_RAM_BSS_ATTR lv_obj_t *s_blk;   /* s_blk: the live output block (FIX4 M11), refreshed once a second */
+static EXT_RAM_BSS_ATTR lv_obj_t *s_blk, *s_di;   /* s_blk: the live output block (FIX4 M11), refreshed once a second */
 
 static lv_obj_t *add(lv_obj_t *col, const char *ic, const char *k, const char *v, bool big)   /* ic: the LINE icon in front (ICON-B; NULL: none) */
 {
@@ -36,6 +37,14 @@ static void blk_tick(lv_timer_t *t)   /* FIX4 M11: the block is the LIVE chain (
     char blk[512];
     out_status_text_block(blk, sizeof blk);
     if (strcmp(lv_label_get_text(s_blk), blk)) lv_label_set_text(s_blk, blk);
+}
+
+static void devinfo_cb(lv_event_t *e) { (void)e; ui_push(&scr_devinfo, NULL); }
+static void devinfo_row(void)                    /* 裝置資訊頁 (2026-12-06): the last row of the details opens it (the details show no hardware value themselves) */
+{
+    char b[64];
+    ui_obj_guard(ui_list_row(s_col, ui_icon_text(b, sizeof b, UI_ICON_L_INFO, T(S_DI_TITLE) /* 裝置資訊 */), UI_SYS, devinfo_cb, NULL), &s_di);
+    ui_list_row_fill(s_di);                      /* the column is narrower than a list on the square panel */
 }
 
 static lv_obj_t *column(lv_obj_t *p)
@@ -64,6 +73,7 @@ static void create_phone(lv_obj_t *p)          /* the same rows, from what the p
         else if (m->track) { snprintf(buf, sizeof buf, "%u", m->track); add(s_col, UI_ICON_L_TRACKNO, T(S_TRACK_2) /* Track */, buf, false); }
         if (m->play_ms) { unsigned s = (unsigned)(m->play_ms / 1000); snprintf(buf, sizeof buf, "%u:%02u", s / 60, s % 60); add(s_col, UI_ICON_L_CLOCK, T(S_LENGTH) /* Length */, buf, false); }
     }
+    devinfo_row();
     ui_back_button(p);
 }
 
@@ -95,6 +105,7 @@ static void create(lv_obj_t *p, void *arg)
         lv_obj_t *bl = add(s_col, NULL, NULL, blk, false);
         if (bl) ui_obj_guard(bl, &s_blk);   /* no block (nothing plays): none is added later, as before */
     }
+    devinfo_row();
     ui_timer_bind(p, blk_tick, 1000, NULL);
     ui_back_button(p);
 }
@@ -106,3 +117,9 @@ static bool on_knob(int d)
 }
 
 const ui_screen_t scr_meta = { .name = "meta", .create = create, .on_knob = on_knob };
+
+/* console "devinfo tap meta": a click on the details page's 裝置資訊 row (the page on top) */
+void scr_meta_tap_devinfo(void)
+{
+    if (ui_top() == &scr_meta && s_di) lv_obj_send_event(s_di, LV_EVENT_CLICKED, NULL); else printf("APP devinfo no meta row\n");
+}
