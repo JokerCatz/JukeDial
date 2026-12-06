@@ -26,6 +26,9 @@
 #endif
 #include "games.h"
 #include "ui_fxparam.h"
+#include "usb_mode.h"
+#include "pc/pc_extdesc.h"
+#include "i18n.h"
 
 const ui_help_t HELP_SETTINGS = {
     .id = "settings",
@@ -98,6 +101,33 @@ static int cardtest_body(char *b, size_t n, bool zh, int arg)
 }
 
 const ui_help_t HELP_CARDTEST = { .id = "cardtest", .title_zh = "記憶卡診斷", .title_en = "Card diagnostics", .body_fn = cardtest_body };
+
+/* The plug-in ask (scr_usbask.c): what the three functions are and where the mix is changed; the current mix is read, so it names what this boot really has */
+static int usbmode_body(char *b, size_t n, bool zh, int arg)
+{
+    (void)arg;
+    const int c = usb_mode_combo();
+    const char *mix = c == PC_EXTCOMBO_DRIVE ? T(S_DRIVE_KEYS) : c == PC_EXTCOMBO_SOUND ? T(S_SOUND_CARD_KEYS) : T(S_ALL_THREE);
+    if (zh) return snprintf(b, n,
+        "電腦接在翻面那一面時，選「進入 USB 模式」：機器會重開機，音樂會停；用完在模式裡選「回播放器」\n\n"
+        "隨身碟：電腦直接讀寫記憶卡；卡在電腦手上時，機器不讀卡，退出隨身碟後才還給機器\n\n"
+        "音效卡：電腦的聲音從這台播出來。電腦的音量只會往下調，轉動調的是本機音量\n\n"
+        "鍵盤：點一格送一個鍵給電腦（多媒體鍵、快捷鍵、一段文字），轉動預設是電腦音量\n\n"
+        "現在是：%s\n\n"
+        "要換成二合一或三合一：進了模式之後，在選單裡點兩下「USB 功能」，會依序換成「隨身碟＋鍵盤」、「音效卡＋鍵盤」、再回到三合一；每換一次重開機一次，選的會記住\n\n"
+        "改設定請把線插在另一面，不要選進入", mix);
+    return snprintf(b, n,
+        "When the computer is on the drive side, \"Enter USB mode\" restarts the device into the mode and the music stops; \"Player\" in the mode ends it\n\n"
+        "Drive: the computer reads and writes the memory card; while the computer has the card the device does not read it, and it is handed back after the drive is ejected\n\n"
+        "Sound card: the computer's sound plays from this device. The computer volume only goes down; turning sets this device's volume\n\n"
+        "Keys: a tap sends one key to the computer (a media key, a shortcut, a line of text); turning is the computer volume by default\n\n"
+        "Now: %s\n\n"
+        "To change to two functions or all three: inside the mode, tap \"USB mix\" twice in the menu; it goes Drive + keys, Sound card + keys, then back to all three. Each change restarts once and is remembered\n\n"
+        "To change settings, plug the cable into the other side and do not choose Enter", mix);
+}
+
+const ui_help_t HELP_USBMODE = { .id = "usbmode", .title_zh = "USB 模式", .title_en = "USB mode", .body_fn = usbmode_body };
+
 
 /* 裝置資訊頁 (plan 2026-12-06-device-info): raw values only, what refreshes how often, the headphone measurement (FakePod CS43131: DS Table 3-7 accuracy, 8-1200 ohm) */
 const ui_help_t HELP_DEVINFO = {
@@ -563,6 +593,7 @@ const ui_help_t *const UI_HELPS[] = {
     &HELP_COUNTDOWN,
     &HELP_TIMESET,
     &HELP_EXT,
+    &HELP_USBMODE,
     &HELP_CAST,
     &HELP_RATETEST,
     &HELP_CARD,

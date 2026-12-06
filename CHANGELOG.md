@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.12.07 — USB DAC heard on a board, deep sleep on the round board
+
+Tested on the host and in the simulator. On boards: the USB DAC (square board, an asynchronous USB Audio Class 2 dongle, sound heard), the new screens on the square board, and one deep sleep and knob wake of the round board:
+- USB DAC: the first dongle played on a board (square board, MOONDROP asynchronous UAC2 dongle). Three fixes taken from a sibling project that tested more dongles: the dongle is now told to switch to its streaming setting (SET_INTERFACE) and back to idle on stop (without it some dongles stop answering until power is cut), dongles whose streaming setting has a feedback endpoint (asynchronous ones) are accepted, and the USB FIFO is sized for endpoints of 776 bytes. A 16-bit setting now gets rounded, dithered samples instead of truncated ones (24-bit sources on a 16-bit-only dongle); a 32-bit setting ranks above 16-bit. Still not done: the asynchronous feedback is not read (fed at the nominal rate), so long playback may drift.
+- Device info page: a "USB dongle" line (not detected / name, bit depth, rates / attached but not usable and why) and a row to detect it again by hand (the dongle is otherwise looked for only when the host reports a new device).
+- The wired output is now named "Wired 3.5 mm" (device info, quick settings, settings page); quick settings names the USB DAC when it plays (it said wired output).
+- New screen when a computer or powered splitter is plugged into the drive side: a ring with Enter USB mode (the centre says what it will offer: drive, sound card, keys), Help (what each function is and where the mix is changed) and Close. Before, only "switch to USB drive" and "close".
+- Round board: auto deep sleep. The setting "Auto sleep" (the FakePod's auto power-off setting: off / 10 / 30 / 60 min, default 30) puts the board into deep sleep after the idle time, only on battery with nothing plugged in and nothing playing; any turn of the knob wakes it (a normal start; the place is saved). Tried once on the board (sleep and wake by the knob). Not measured: the current while asleep (the haptic driver, DAC and card stay powered), the timer itself, both turn directions. The round board uses 9.4 KB more internal RAM for IDF's sleep code.
+
+The TF card pack is unchanged: keep the card pack from 2026.12.01.
+
 ## 2026.12.06 — device info page, headphone impedance (FakePod)
 
 Tested on the host and in the simulator; the page and the measurement were also tried on a FakePod (not on the round board):

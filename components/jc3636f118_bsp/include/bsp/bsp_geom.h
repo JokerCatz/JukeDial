@@ -7,6 +7,7 @@
 #define BSP_LCD_ROUND            1      /* 1 = round glass (the UI keeps clear of the corners), 0 = rectangular */
 #define BSP_HAS_KNOB             1      /* 1 = a rotary knob exists, 0 = two keys stand in for it (the FakePod) */
 #define BSP_HAS_KEYS             0      /* 1 = two keys stand in for the knob (keys_svc) */
+#define BSP_HAS_DEEPSLEEP        1      /* 1 = auto deep sleep with a knob wake (deep_sleep.c): GPIO6/7 are RTC pins; the round board has no PMU to cut the power */
 #define BSP_HAS_PMU              0      /* 1 = an AXP2101 answers battery percent / charging (the FakePod); the round board only sees its rail on an ADC */
 #define BSP_PANEL_OLED           0      /* 1 = an OLED panel: the screen must never stay lit (the round board's LCD may) */
 #define BSP_HAS_IMU              0      /* 1 = a tilt sensor feeds the maze (imu_svc); the round board's QMI8658 is not populated */

@@ -45,7 +45,7 @@
 #include "power_svc.h"
 #include "ui/font.h"
 #include "ui/ui.h"
-#include "ui/ui_ring.h"
+#include "ui/screens.h"
 #include "usb_dac.h"
 
 #define MAGIC 0x5553424Du                     /* "USBM" */
@@ -389,22 +389,6 @@ void usb_mode_run(void)
 }
 
 /* ---- normal mode: which side of the plug (pc_plug) ---- */
-static void ask_pick(int idx)
-{
-    if (idx == 0) { usb_mode_request(); return; }
-    ui_pop();
-}
-static void ask_back(void) { ui_pop(); }
-static void ask_create(lv_obj_t *p, void *arg)
-{
-    (void)arg;
-    const char *labels[2] = { T(S_SWITCH_TO_USB_DRIVE) /* 切換成 USB 隨身碟 */, T(S_NO) /* 不要 */ };
-    lv_obj_t *r = ui_ring_create(p, labels, 2, ask_pick, ask_back);
-    ui_ring_set_system(r, 0);
-    ui_ring_set_item_hint(r, 0, T(S_REBOOTS_AS_A_USB_DRIVE_MUSIC_STOPS) /* 重開機成隨身碟 （音樂會停） */);
-    ui_ring_set_center_text(r, T(S_PLUGGED_IN_ON_THE_DRIVE_SIDE_SETTINGS) /* 電腦接在翻面那一面 （改設定請插另一面） */);
-}
-static const ui_screen_t scr_usb_ask = { .name = "usb_ask", .create = ask_create };
 static pc_plug_t s_plug;
 static void watch(lv_timer_t *t)
 {
@@ -413,7 +397,7 @@ static void watch(lv_timer_t *t)
     if (usb_dac_present()) pc_plug_hold(&s_plug);   /* USB DAC fix wave (ruling 10): a powered splitter with the DAC in it is power on the OTG side, not a computer: no ask */
     if (pc_plug_tick(&s_plug, power_svc_state() == PC_PWR_USB, dbg)) {
         printf("APP usb side=otg: asking\n");
-        if (ui_top() != &scr_usb_ask) ui_push(&scr_usb_ask, NULL);
+        if (ui_top() != &scr_usbask) ui_push(&scr_usbask, NULL);
     }
 }
 void usb_mode_watch_start(void) { lv_timer_create(watch, 1000, NULL); }

@@ -64,6 +64,16 @@ esp_err_t __wrap_esp_ipc_call_nonblocking(uint32_t cpu_id, esp_ipc_func_t func, 
     return __real_esp_ipc_call_nonblocking(cpu_id, func, arg);
 }
 
+/* ---- IDF's own callers of esp_ipc_isr_stall_other_cpu: deep sleep (sleep_modes.c esp_deep_sleep_start), light sleep, gdbstub ----
+ * -Wl,--wrap=esp_ipc_isr_stall_other_cpu: the other core's predictor goes off first (esp_ipc_isr_call_blocking, the way core_park_begin does it), then the real stall.
+ * Runs with the cache on (deep sleep suspends it later). Nothing switches the predictor back on: deep sleep ends in a reset. core_park_end switches it on itself. */
+void __real_esp_ipc_isr_stall_other_cpu(void);
+void __wrap_esp_ipc_isr_stall_other_cpu(void)
+{
+    esp_ipc_isr_call_blocking(core_park_predictor_off, NULL);
+    __real_esp_ipc_isr_stall_other_cpu();
+}
+
 /* ---- core_park_begin / core_park_end ---- */
 /* State per core (written by its own core with its interrupts masked), in PSRAM: no internal RAM. Read only with the cache on. */
 typedef struct { uint32_t held, irq, last_us, max_us; int64_t t0; } park_state_t;
@@ -80,8 +90,7 @@ core_park_rc_t core_park_begin(void)
     park_state_t *p = &s_park[esp_cpu_get_core_id()];
     if (p->held) return CORE_PARK_ERR_NESTED;
     uint32_t irq = portSET_INTERRUPT_MASK_FROM_ISR();       /* no preemption between "predictor off" and "stalled" */
-    esp_ipc_isr_call_blocking(core_park_predictor_off, NULL);
-    esp_ipc_isr_stall_other_cpu();                         /* it now spins in IDF's IRAM loop, predictor off */
+    esp_ipc_isr_stall_other_cpu();                         /* the wrapper above: predictor off, then stalled; it now spins in IDF's IRAM loop */
     p->irq = irq;
     p->held = 1;
     p->t0 = esp_timer_get_time();                          /* lock-free systimer read: safe while the other core is stalled */

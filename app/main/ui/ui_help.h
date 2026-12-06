@@ -35,6 +35,7 @@ extern const ui_help_t HELP_SETTINGS;
 extern const ui_help_t HELP_RATETEST;                     /* Sample rate test (hires T11) */
 extern const ui_help_t HELP_CARD;                         /* Memory card (cardfmt): what formatting does, the steps and the confirmation code */
 extern const ui_help_t HELP_DEVINFO;                      /* Device info (2026-12-06): raw values, the refresh, the headphone measurement */
+extern const ui_help_t HELP_USBMODE;                      /* the plug-in ask (scr_usbask.c): the three functions, where the mix is changed */
 extern const ui_help_t HELP_CARDTEST;                     /* Card diagnostics (cardtest): the direct read, the file test, the format table */
 extern const ui_help_t HELP_COUNTER;                      /* Counters (ideas G2): tap counts, the turn adjusts, the ring */
 extern const ui_help_t HELP_DRINK, HELP_HABITS;           /* Drink reminder, Habits (ideas G7, clock family) */

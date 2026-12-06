@@ -52,6 +52,17 @@ void usb_dac_sink(const float *lr, int frames, uint32_t rate)
     if (!usb_dac_present() || frames <= 0) return;
     s_rate = rate; s_blocks++; s_frames += (uint32_t)frames;
 }
+void usb_dac_status(usb_dac_status_t *o)
+{
+    memset(o, 0, sizeof *o);
+    o->state = !s_dev ? USB_DAC_NONE : s_fs ? USB_DAC_SPEED : s_dac ? USB_DAC_OK : USB_DAC_NOAUDIO;
+    if (!s_dev) return;
+    snprintf(o->product, sizeof o->product, "%s", s_fs ? "fs audio" : s_dac ? "hifi audio" : "USB Receiver");
+    o->vid = s_fs ? 0x1234 : s_dac ? 0x06cb : 0x046d; o->pid = s_fs ? 0x5678 : s_dac ? 0x1594 : 0xc52b;
+    if (s_dac && !s_fs) { o->bits = (uint8_t)s_bits; o->rate_min = 8000; o->rate_max = s_caps.max; }
+}
+static int s_rescans;
+void usb_dac_rescan(void) { s_rescans++; printf("APP usbdac rescan devices=%d\n", s_dev ? 1 : 0); }
 void usb_dac_print(void)
 {
     if (s_dev && !s_dac) { printf("APP usbdac none reason=noaudio\n"); return; }

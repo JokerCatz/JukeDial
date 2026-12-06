@@ -18,6 +18,7 @@
 #include "screens.h"
 #include "sleep_timer.h"
 #include "speed_svc.h"
+#include "deep_sleep.h"
 #include "power_pol.h"
 #include "sysmode.h"
 #include "usb_mode.h"
@@ -115,10 +116,11 @@ static void refresh(void)
         case R_EXPERIMENTAL: snprintf(b, sizeof b, "%s: %s", T(S_EXPERIMENTAL_FORMATS) /* Experimental formats */, cfg_int("exp_fmt", 0) ? T(S_ON) /* On */ : T(S_OFF) /* Off */); break;   /* format tiers: default off */
         case R_DIAG: snprintf(b, sizeof b, "%s: %s", T(S_DIAG_LOG) /* Diagnostics log */, diag_on() ? T(S_ON) /* On */ : T(S_OFF) /* Off */); break;   /* diag_svc.h: default off */
         case R_CPUCLK: snprintf(b, sizeof b, "%s: %d MHz", T(S_CPU_CLOCK) /* Experimental CPU clock */, cpu_clock_norm(cfg_int("cpu_mhz", CPU_CLOCK_DEFAULT_MHZ))); break;   /* the saved value (the real clock is on the Status page) */
-        case R_AUTOOFF: {                                                  /* FakePod only (hidden on the round board): off / 10 / 30 / 60 min idle */
+        case R_AUTOOFF: {                                                  /* FakePod: auto power-off; round board: auto deep sleep (deep_sleep.h); off / 10 / 30 / 60 min idle */
             const int m = power_pol_autooff_min();
-            if (m) snprintf(b, sizeof b, "%s: %d %s", T(S_AUTO_POWER_OFF) /* Auto power-off */, m, T(S_MIN_2) /* min */);
-            else snprintf(b, sizeof b, "%s: %s", T(S_AUTO_POWER_OFF) /* Auto power-off */, T(S_OFF) /* Off */);
+            const char *nm = deep_sleep_available() ? T(S_AUTO_SLEEP) /* Auto sleep */ : T(S_AUTO_POWER_OFF) /* Auto power-off */;
+            if (m) snprintf(b, sizeof b, "%s: %d %s", nm, m, T(S_MIN_2) /* min */);
+            else snprintf(b, sizeof b, "%s: %s", nm, T(S_OFF) /* Off */);
             break;
         }
         case R_TIME: snprintf(b, sizeof b, "%s", T(S_SET_TIME) /* Set time */); break;   /* opens its page */
@@ -344,7 +346,7 @@ static void gcreate(lv_obj_t *p, void *arg)                        /* one catego
     for (int k = 0; GROUP_ROWS[g][k] >= 0; k++) {
         const int i = GROUP_ROWS[g][k];
         if (i == R_NOWFP && !nowfp_available()) continue;          /* FakePod only: the round board keeps its ring page, no row */
-        if (i == R_AUTOOFF && !power_pol_available()) continue;    /* FakePod only: the round board has no PMU, nothing to set, no greyed row */
+        if (i == R_AUTOOFF && !power_pol_available() && !deep_sleep_available()) continue;    /* a board with neither the PMU's power-off nor the deep sleep has nothing to set: no greyed row */
         if (i == R_EXPERIMENTAL || i == R_CPUCLK || i == R_DIAG) s_rows[i] = ui_list_row_wrap(s_col, "", UI_PANEL, row_cb, (void *)(intptr_t)i);   /* its armed text is long: the row wraps */
         else s_rows[i] = ui_list_row(s_col, "", UI_PANEL, row_cb, (void *)(intptr_t)i);
         if (row_is_axis(i)) ui_list_row_axis(s_rows[i]);

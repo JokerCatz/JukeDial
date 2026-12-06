@@ -5,10 +5,17 @@
     jukedial-<version>-fakepod.bin
     jukedial-<version>-card.zip       the TF card content pack
     jukedial-<version>-webtool.zip    the web tool for localhost use: the hosted page (dist/) byte for byte + serve.sh / serve.bat / serve.ps1 + README.txt
-    SHA256SUMS, RELEASE_NOTES.md      (the notes: --notes-json three languages + the version's section of CHANGELOG.md when that file exists)
+    SHA256SUMS                        the files above that are attached (only those)
+    RELEASE_NOTES.github.md, RELEASE_NOTES.gitee.md   short notes per host: --notes-json bullets in three languages, a Downloads list, a link to CHANGELOG.md at the tag
+    LINKED.json                       (only when something is linked; a local record, not uploaded) {"card": "<version that holds the file>", ...}
 The owner uploads that folder as Release assets (GitHub, Gitee); the flashing page (tools/web_publish.py) hosts no firmware and flashes the file the user picks.
+Unchanged assets: with --prev-dir DIR --prev-version V (DIR = that release's folder, e.g. release/2026.12.01) the card pack and the web tool zip are compared with
+the previous ones by content (zip members and bytes; the card ignores the version= line of _player/pack.txt; make_webtool writes no version stamp); an unchanged one is not written
+here and the notes link the release that holds it on that host (when DIR has no such file, its LINKED.json names the older release, looked up as a sibling folder of DIR).
+Without --prev-dir everything is attached.
+--notes-json: {"zh-TW": [bullets], "zh-CN": [...], "en": [...]} (3-5 short bullets each; a plain string is one bullet, for old files).
 
-  python3 tools/release.py --notes-json F [--out release] [--version V] [--build-dir app/build] [--fakepod-build-dir app/build-fakepod] [--fonts DIR] [--dist DIR] [--card FILE] [--force] [--skip-build-check]
+  python3 tools/release.py --notes-json F [--out release] [--version V] [--build-dir app/build] [--fakepod-build-dir app/build-fakepod] [--fonts DIR] [--dist DIR] [--card FILE] [--prev-dir DIR --prev-version V] [--force] [--skip-build-check]
 Version: --version, else the first line of version.txt, else YYYY.MM.DD-<git short> of HEAD.  Fails (exit 1) when either build is missing, older than the sources (anything changed under app/ or
 components/ since the commit the build was configured from), dirty, or when the two builds are from different commits.  The merge is esptool merge-bin (ESPTOOL_PY = a python with esptool, else
 this python): `--flash-mode keep --flash-size keep --flash-freq keep`, i.e. every piece goes in byte for byte (verified below: re-split at the offsets, gaps 0xFF, the bootloader header of the
@@ -23,6 +30,10 @@ UI_FONTS = ('ui-tc.ttf', 'ui-sc.ttf', 'ui-ext.ttf', 'ui-icon.ttf')   # the same 
 SLOT = {'bootloader': 0x2000, 'partition-table': 0x8000, 'app': 0x10000, 'fonts': 0xc00000}   # app/partitions.csv; tools/check/check_web_flasher.py keeps tools/web/flasher.js equal
 BOARDS = {'jc3636f118': 'round', 'fakepod': 'fakepod'}
 FLASH_MB = 16
+HOSTS = {'github': 'https://github.com/JokerCatz/JukeDial', 'gitee': 'https://gitee.com/jokercatz/JukeDial'}
+WEB_URL = 'https://jokercatz.github.io/JukeDial'   # GitHub Pages (often unreachable from Gitee users: their notes give the zip only)
+LANGS = (('zh-TW', '**繁中**'), ('zh-CN', '**简中**'), ('en', '**English**'))
+UNCHANGED = '（沒有變動 / 没有变动 / unchanged）'
 
 def die(m): print('release:', m, file=sys.stderr); sys.exit(1)
 
@@ -41,6 +52,75 @@ def check_builds(git, builds):
     if not c: die(f'the builds name a commit this repository does not have ({v}): rebuild')
     changed = git('diff', '--name-only', c, 'HEAD', '--', 'app', 'components').splitlines() + git('status', '--porcelain', '--', 'app', 'components').splitlines()
     if changed: die(f'the builds ({v}) are older than the sources: {len(changed)} changed path(s) under app/ components/ since then (first: {changed[0]}): rebuild both (make build build-fakepod)')
+
+def load_notes(path):
+    """--notes-json -> {lang: [bullet, ...]}; a plain string is one bullet (the old format)"""
+    notes = json.load(open(path, encoding='utf-8'))
+    if not isinstance(notes, dict) or sorted(notes) != ['en', 'zh-CN', 'zh-TW']: die('--notes-json needs the three keys zh-TW, zh-CN, en')
+    out = {}
+    for k, v in notes.items():
+        v = [v] if isinstance(v, str) else v
+        if not isinstance(v, list) or not v or not all(isinstance(x, str) and x.strip() for x in v): die(f'--notes-json {k}: a non-empty list of non-empty strings (or one string)')
+        out[k] = [x.strip() for x in v]
+    return out
+
+def zip_content(data, kind):
+    """the content of a card / web tool zip as {name: bytes}, without what only names the version: the version= line of the card's _player/pack.txt"""
+    import io, zipfile
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        files = {n: z.read(n) for n in z.namelist() if not n.endswith('/')}
+    if kind == 'card' and '_player/pack.txt' in files:
+        files['_player/pack.txt'] = b'\n'.join(ln for ln in files['_player/pack.txt'].split(b'\n') if not ln.startswith(b'version='))
+    return files
+
+def prev_file(prev_dir, prev_version, kind):
+    """(path, version) of the previous release's <kind>.zip: in prev_dir, or (prev_dir linked it) in the sibling folder of the release its LINKED.json names"""
+    p = os.path.join(prev_dir, f'jukedial-{prev_version}-{kind}.zip')
+    if os.path.isfile(p): return p, prev_version
+    lk = os.path.join(prev_dir, 'LINKED.json')
+    v = json.load(open(lk)).get(kind) if os.path.isfile(lk) else None
+    if v:
+        p2 = os.path.join(os.path.dirname(os.path.abspath(prev_dir)), v, f'jukedial-{v}-{kind}.zip')
+        if os.path.isfile(p2): return p2, v
+        die(f'{prev_dir}/LINKED.json says the {kind} is the one of {v}, but {p2} is missing: put that release folder next to {prev_dir}')
+    die(f'{p} is missing (and no LINKED.json names an older {kind}): give the previous release folder as --prev-dir')
+
+def render_notes(version, host, notes, where):
+    """the notes for one host (github / gitee); where = {'card': version holding the file, 'webtool': ...}: == version means attached here, else linked to that release on the same host"""
+    base = HOSTS[host]
+    def asset(kind):
+        v = where[kind]; n = f'jukedial-{v}-{kind}.zip'
+        return (f'`{n}`', '') if v == version else (f'[{n}]({base}/releases/download/{v}/{n})', UNCHANGED)
+    L = [f'# JukeDial {version}', '']
+    for k, title in LANGS: L += [title] + [f'- {b}' for b in notes[k]] + ['']
+    card, cu = asset('card'); web, wu = asset('webtool')
+    L += ['## Downloads', f'- 圓屏 / 圆屏 / Round (JC3636F118): `jukedial-{version}-round.bin`', f'- Fake Pod: `jukedial-{version}-fakepod.bin`',
+          f'- TF 卡片包 / TF 卡片包 / TF card pack{cu}: {card}（解壓到卡片根目錄 / unzip to the card root）']
+    if host == 'github': L.append(f'- 網頁工具 / 网页工具 / Web tool: {WEB_URL} (Chrome / Edge)；離線版 / 离线版 / offline{wu}: {web}')
+    else: L.append(f'- 網頁工具 / 网页工具 / Web tool{wu}: {web}（解壓後執行 `serve.sh` / `serve.bat`，用 Chrome / Edge 開 http://localhost:8000）')
+    L += ['- `SHA256SUMS`', '', f'映像檔從 0x0 整份寫入，或在網頁工具裡選檔刷機（網頁工具會保留設定與配對）。完整變更 / Full changes: [CHANGELOG.md]({base}/blob/{version}/CHANGELOG.md)', '']
+    return '\n'.join(L)
+
+def attach_zips(out, version, blobs, prev_dir, prev_version):
+    """blobs = {'card': bytes, 'webtool': bytes}: each one written to out unless the previous release has the same content.
+    Returns (the names written, where = {kind: the version whose release holds the file})"""
+    names, where = [], {}
+    for kind, data in blobs.items():
+        where[kind] = version
+        if prev_dir:
+            pp, pv = prev_file(prev_dir, prev_version, kind)
+            if zip_content(open(pp, 'rb').read(), kind) == zip_content(data, kind): where[kind] = pv
+        n = f'jukedial-{version}-{kind}.zip'
+        if where[kind] == version: open(os.path.join(out, n), 'wb').write(data); names.append(n)
+        print(f'release: {kind}: ' + (f'{n} attached' + (f' (changed since {prev_version})' if prev_dir else '') if where[kind] == version else f'unchanged since {where[kind]}: linked, not attached'))
+    return names, where
+
+def write_notes_and_sums(out, version, notes, where, names):
+    """RELEASE_NOTES.<host>.md per host, SHA256SUMS of the attached files only, LINKED.json when something is linked"""
+    for host in HOSTS: open(os.path.join(out, f'RELEASE_NOTES.{host}.md'), 'w', encoding='utf-8').write(render_notes(version, host, notes, where))
+    open(os.path.join(out, 'SHA256SUMS'), 'w').write(''.join(f'{sha(open(os.path.join(out, n), "rb").read())}  {n}\n' for n in sorted(names)))
+    linked = {k: v for k, v in where.items() if v != version}
+    if linked: json.dump(linked, open(os.path.join(out, 'LINKED.json'), 'w'), sort_keys=True)
 
 def check_card(data, version):
     """the card pack must be a zip, carry _player/pack.txt with this release's version, hold no private-looking name or text; returns the pack revision"""
@@ -160,13 +240,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=os.path.join(REPO, 'release')); ap.add_argument('--build-dir', default=os.path.join(REPO, 'app', 'build')); ap.add_argument('--fakepod-build-dir', default=os.path.join(REPO, 'app', 'build-fakepod'))
     ap.add_argument('--dist', help='an existing dist/ (make web-publish) to zip as the web tool; default: built now with --fonts'); ap.add_argument('--fonts'); ap.add_argument('--notes-json', required=True); ap.add_argument('--version'); ap.add_argument('--card'); ap.add_argument('--force', action='store_true'); ap.add_argument('--skip-build-check', action='store_true')
+    ap.add_argument('--prev-dir', help='the previous release folder (e.g. release/2026.12.01): an unchanged card pack / web tool zip is linked there instead of attached'); ap.add_argument('--prev-version')
     a = ap.parse_args()
     git = lambda *x: subprocess.run(['git', '-C', REPO, *x], capture_output=True, text=True).stdout.strip()
     vt = os.path.join(REPO, 'version.txt')
     version = a.version or (open(vt).readline().strip() if os.path.isfile(vt) else '') or (git('log', '-1', '--format=%cd', '--date=format:%Y.%m.%d') + '-' + git('rev-parse', '--short', 'HEAD'))
     if not re.fullmatch(r'[\w.-]+', version): die('bad version')
-    notes = json.load(open(a.notes_json))
-    if sorted(notes) != ['en', 'zh-CN', 'zh-TW'] or not all(isinstance(v, str) and v.strip() for v in notes.values()): die('--notes-json needs the three non-empty keys zh-TW, zh-CN, en')
+    notes = load_notes(a.notes_json)
+    if bool(a.prev_dir) != bool(a.prev_version): die('--prev-dir and --prev-version go together')
+    if a.prev_version and (not re.fullmatch(r'[\w.-]+', a.prev_version) or a.prev_version == version): die('bad --prev-version')
+    if a.prev_dir and not os.path.isdir(a.prev_dir): die(f'--prev-dir {a.prev_dir} is not a folder')
     if not a.fonts: die(f'--fonts DIR is needed ({" ".join(UI_FONTS)}: the fonts partition is part of every merged image)')
     csv = csv_layout()
     if csv['factory'][0] != SLOT['app'] or csv['fonts'] != (SLOT['fonts'], 4 << 20): die(f'app/partitions.csv {csv} does not match the offsets this tool and the page use {SLOT}')
@@ -219,26 +302,18 @@ def main():
             dist = os.path.join(tmp, 'dist')
             r = subprocess.run([sys.executable, os.path.join(HERE, 'web_publish.py'), '--out', dist, '--fonts', a.fonts], capture_output=True, text=True)
             if r.returncode: die('web_publish failed: ' + r.stdout + r.stderr)
-        wn = f'jukedial-{version}-webtool.zip'; make_webtool(os.path.join(out, wn), dist, version); names.append(wn)
-        cn = f'jukedial-{version}-card.zip'; open(os.path.join(out, cn), 'wb').write(card); names.append(cn)
+        wt = os.path.join(tmp, 'webtool.zip'); make_webtool(wt, dist, version)
+        got, where = attach_zips(out, version, {'card': card, 'webtool': open(wt, 'rb').read()}, a.prev_dir, a.prev_version); names += got
         for n in names:   # nothing private inside what goes public
             data = open(os.path.join(out, n), 'rb').read()
             if n.endswith('.bin'):
                 x = BIN_PRIVATE.search(data) or MAC.search(data) or USB_SERIAL.search(data)
                 if x: die(f'{n} holds a host path, MAC address or USB serial ({x.group(0)[:40]!r}): for a build path use CONFIG_APP_REPRODUCIBLE_BUILD=y')
-        cl = ''
-        if os.path.isfile(os.path.join(REPO, 'CHANGELOG.md')):
-            txt = open(os.path.join(REPO, 'CHANGELOG.md'), encoding='utf-8').read()
-            mt = re.search(r'^##[^\n]*' + re.escape(version) + r'[^\n]*\n(.*?)(?=^## |\Z)', txt, re.S | re.M)
-            cl = mt.group(0).strip() if mt else ''
-        body = [f'# JukeDial {version}', '', '## Notes', ''] + [f'- {k}: {notes[k]}' for k in ('zh-TW', 'zh-CN', 'en')] + ['', '## Changelog', '', cl or '(no section for this version in CHANGELOG.md: write one)', '']
-        body += ['## Files', '', f'- `jukedial-{version}-round.bin`: JC3636F118 (round, knob): ONE merged image (bootloader 0x2000, partition table 0x8000, app 0x10000, fonts 0xC00000), flash from offset 0, or pick it in the web flasher (which keeps settings and pairings)',
-                 f'- `jukedial-{version}-fakepod.bin`: FakePod (460x460, two keys), same layout; after a manual esptool write use `--after watchdog-reset` (a plain reset stays in download mode)',
-                 f'- `jukedial-{version}-card.zip`: the TF card content pack (unzip to the card root)', f'- `jukedial-{version}-webtool.zip`: the web flashing/settings tool to run on localhost (unzip; `sh serve.sh` or `serve.bat`; open http://localhost:8000 in Chrome or Edge)', '- `SHA256SUMS`', '', 'Manual flash with esptool (erases settings and pairings in the nvs area; the web flasher does not): `esptool --chip esp32s31 write-flash 0x0 <file>`', '']
-        open(os.path.join(out, 'RELEASE_NOTES.md'), 'w', encoding='utf-8').write('\n'.join(body))
-        open(os.path.join(out, 'SHA256SUMS'), 'w').write(''.join(f'{sha(open(os.path.join(out, n), "rb").read())}  {n}\n' for n in sorted(names)))
+        cl = os.path.join(REPO, 'CHANGELOG.md')
+        if not os.path.isfile(cl) or not re.search(r'^##[^\n]*' + re.escape(version), open(cl, encoding='utf-8').read(), re.M): print(f'release: warning: CHANGELOG.md has no section for {version} (the notes link it)', file=sys.stderr)
+        write_notes_and_sums(out, version, notes, where, names)
     finally: shutil.rmtree(tmp, ignore_errors=True)
-    print(f'release: {out} ({len(names) + 2} files)')
+    print(f'release: {out} ({len(names)} attached + SHA256SUMS, notes for {" / ".join(HOSTS)})')
 
 if __name__ == '__main__':
     main()

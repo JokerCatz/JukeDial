@@ -48,6 +48,7 @@
 #include "devinfo.h"
 #include "lowmem.h"
 #include "power_svc.h"
+#include "deep_sleep.h"
 #include "power_pol.h"
 #include "charge_mode.h"
 #include "wifi_svc.h"
@@ -209,7 +210,8 @@ void app_main(void)
         memlog_step("usb_watch");
         clock_svc_start(); timers_start();                     /* SNTP, alarm, pomodoro */
         memlog_step("clock");
-        power_pol_start();                     /* FakePod only: auto power-off, the 15 % warning, the 60 s below 5 % rule */
+        power_pol_start();
+        deep_sleep_policy_start();             /* the round board: auto deep sleep (knob wakes it); nothing on the FakePod */                     /* FakePod only: auto power-off, the 15 % warning, the 60 s below 5 % rule */
         ui_push(&scr_menu, NULL);             /* after the service timers too: the root's leak snapshot (checked on rebuild) holds them */
         memlog_step("ui_menu");
         if (langpick_first_boot()) ui_push(&scr_langpick, NULL);   /* i18n B: no "lang" key in the config = first boot: the picker over the menu (safe mode and the USB drive mode never get here) */

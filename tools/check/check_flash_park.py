@@ -29,7 +29,7 @@ ELFS = {"round": "app/build/jc_player.elf", "fakepod": "app/build-fakepod/jc_pla
 ALLOW = os.path.join(ROOT, "tools/check/iram_extram.allow")
 STALL_ALLOW = os.path.join(ROOT, "tools/check/ipc_stall.allow")
 STALL = "esp_ipc_isr_stall_other_cpu"
-STALL_OWN = {"core_park_begin"}
+STALL_OWN = {"core_park_begin", "__wrap_esp_ipc_isr_stall_other_cpu"}
 REPORT = "the psram-hunt report"
 SLEEP_CALLS = ("esp_light_sleep_start", "esp_deep_sleep_start", "esp_deep_sleep")
 MHCR = "0x7c1"
@@ -185,7 +185,8 @@ def check(elf, allow_path=ALLOW):
     callers = stall_callers(functions(od("-d")))
     hooked = "__wrap_" + STALL in nm
     probs += check_stall(callers, read_allow1(STALL_ALLOW), hooked, sdk_flags(sdkconfig_of(elf)),
-                         our_sleep_calls([os.path.join(ROOT, x) for x in ("app/main", "app/components", "components")]))
+                         [h for h in our_sleep_calls([os.path.join(ROOT, x) for x in ("app/main", "app/components", "components")])
+                          if h.split()[-1] in nm])   # a source call counts when the sleep entry is in this ELF (the FakePod's deep_sleep.c is empty: --gc-sections drops it)
     if probs:
         print(f"check_flash_park: FAIL {os.path.relpath(elf, ROOT)}"); [print("  " + x) for x in probs]; return 1
     print(f"check_flash_park: {os.path.relpath(elf, ROOT)} ok (parked-core predictor hook present; {len(iram)} IRAM functions, no new direct .ext_ram.bss reference; {STALL} callers: {', '.join(callers) or 'none'}; no sleep while unhooked)")

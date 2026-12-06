@@ -56,6 +56,7 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=usb_serial_jtag_is_
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
 # parking a core (core_park.c, the one place for it): the core parked during a flash operation switches its branch predictor off first (psram-hunt 2026-11-19; checked by tools/check/check_flash_park.py)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_ipc_call_nonblocking")
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_ipc_isr_stall_other_cpu")
 
 set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/usb_dac.c" "${CMAKE_CURRENT_LIST_DIR}/out_pick.c" PROPERTIES COMPILE_OPTIONS "-msmall-data-limit=0")   # USB DAC (小尾巴) and the output arbitration (out_pick.c): their statics in PSRAM (internal RAM 0); nothing of it runs from IRAM, no static goes to DMA
 # USB DAC: what the USB host library must keep internal (its spinlocks, tags and pointers, 69 B, and FreeRTOS xTimerGenericCommand, 158 B: IDF pins it in IRAM, its auto-suspend timer is the first

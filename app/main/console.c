@@ -68,6 +68,7 @@
 #endif
 #include "noise_engine.h"
 #include "bt_svc.h"
+#include "deep_sleep.h"
 #include "usb_dac.h"
 #include "test_tone.h"
 #include "rate_test.h"
@@ -1022,6 +1023,7 @@ static void run(void *arg)    /* LVGL context */
         else if (!strcmp(buf64, "kit5")) ui_push(&scr_kit5, NULL);
         else if (!strcmp(buf64, "kit6")) ui_push(&scr_kit6, NULL);
         else if (!strcmp(buf64, "kit7")) ui_push(&scr_kit7, NULL);
+        else if (!strcmp(buf64, "usbask")) ui_push(&scr_usbask, NULL);   /* the plug-in ask of the normal mode, on demand */
         else if (!strcmp(buf64, "charge")) ui_push(&scr_charge, NULL);   /* the FakePod charge screen (sim: state keys batt= charging= lowbat=) */
         else if (!strcmp(buf64, "meta")) { if (g_lib.n) ui_push(&scr_meta, (void *)(intptr_t)0); }
         else if (!strcmp(buf64, "now")) now_open();     /* the playing page as the menu opens it (the phone's stream has no console command that opens it) */
@@ -1042,6 +1044,7 @@ static void run(void *arg)    /* LVGL context */
         printf("APP uipopto %s rc=%d\n", buf64, s && ui_pop_to(s));
     }
     else if (!strcmp(c, "uistack")) uistack_print();
+    else if (!strcmp(c, "sleepnow")) { if (deep_sleep_available()) { ui_sleep(); deep_sleep_now(NULL); } else printf("APP sleep not on this board\n"); }   /* the round board: screen off, then the deep sleep (knob wakes it); the USB serial goes away */
     else if (!strcmp(c, "screen off")) ui_sleep();      /* through the UI: the spectrum stops drawing too */
     else if (sscanf(c, "cat %63s", buf64) == 1) {        /* small text files, e.g. /sdcard/_player/logs/soak.txt */
         FILE *f = fopen(buf64, "r");

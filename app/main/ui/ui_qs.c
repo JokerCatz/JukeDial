@@ -65,7 +65,7 @@ static void status_text(char *b, size_t n)
     if (now > 1000000000) { clock_civil_t v; clock_civil_from_utc(now, clock_tz_min(), &v); snprintf(t, sizeof t, "%02d:%02d", v.hour, v.minute); }
     bt_mode_t m = bt_svc_mode();
     if (m == BT_MODE_HEADPHONES && !vol_out_is_bt()) m = BT_MODE_OFF;   /* BTVOL: the output the volume row below belongs to: headphones mode with no headset streaming plays (and sets) the wired output */
-    const char *out = m == BT_MODE_HEADPHONES || m == BT_MODE_BROADCAST ? bt_svc_mode_label(m) : T(S_QS_OUT_WIRED) /* Wired output */;
+    const char *out = m == BT_MODE_HEADPHONES || m == BT_MODE_BROADCAST ? bt_svc_mode_label(m) : vol_out_current() == PC_VOUT_USB ? "USB DAC" : T(S_QS_OUT_WIRED) /* Wired 3.5 mm output */;
     pc_power_t p = power_svc_state();
     char pct[16] = "";                                                  /* F2: the FakePod's gauge; the round board answers -1 and shows the source only */
     const int bp = power_svc_batt_pct();

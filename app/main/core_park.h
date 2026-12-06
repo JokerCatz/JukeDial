@@ -10,9 +10,10 @@
  *  - every flash operation (esp_flash_*, NVS, partitions): the -Wl,--wrap=esp_ipc_call_nonblocking hook in core_park.c swaps
  *    IDF's park function for core_park_flash_block(), which switches the parked core's predictor off first;
  *  - our own code that must hold the other core still for a short step: core_park_begin() / core_park_end() below.
- *  NOT through here (yet): IDF's own esp_ipc_isr_stall_other_cpu() callers (light / deep sleep, MSPI retune at a CPU-frequency
- *  change, gdbstub). None is reachable in this firmware; tools/check/check_flash_park.py fails the build if one appears, or if
- *  light sleep is enabled, before that entry is hooked and tested on the board.
+ *  - IDF's own esp_ipc_isr_stall_other_cpu() callers (deep sleep today; light sleep, MSPI retune at a CPU-frequency change and gdbstub
+ *    would too): -Wl,--wrap=esp_ipc_isr_stall_other_cpu, __wrap_esp_ipc_isr_stall_other_cpu() in core_park.c switches the other core's
+ *    predictor off, then does the real stall (hooked 2026-12-06, deep sleep verified on the round board; light sleep is still not enabled
+ *    and not verified). tools/check/check_flash_park.py fails the build if a new caller appears or light sleep is enabled.
  *
  * core_park_begin() / core_park_end() (built on esp_ipc_isr_stall_other_cpu / esp_ipc_isr_release_other_cpu):
  *  begin: masks this core's interrupts, runs core_park_predictor_off() on the other core (esp_ipc_isr_call_blocking), then

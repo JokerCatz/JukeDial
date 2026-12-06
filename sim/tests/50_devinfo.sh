@@ -33,6 +33,13 @@ nowrun devinfo_usb_with_headset "screen on; vol 0; @0.5; simbt mode 2; simbt hp 
     grep -qx 'Output: USB DAC' <<<"$p" && ! grep -q '^Playing:' <<<"$p" || { EVID="$(grep '^Output\|^Playing' <<<"$p" | tr '\n' '|')"; fail devinfo_usb_headset_page; }
     ! grep -q '^APP outstat block Output: Bluetooth' <<<"$out" && grep -q '^APP outstat kind=1 ' <<<"$out" || { EVID="$(grep '^APP outstat kind\|^APP outstat block Output' <<<"$out" | tr '\n' '|')"; fail devinfo_usb_headset_outstat_not_bt; }
     grep -q '^APP outstat bt=Streaming: ' <<<"$out" || { EVID="$(grep '^APP outstat bt=' <<<"$out")"; fail devinfo_usb_headset_link_still_up; }; }
+# the USB dongle line: nothing -> not detected; a DAC plugged -> its name, bit depth and rates; the row below re-reads (the console tap = a click on it)
+nowrun devinfo_usb_line "screen on; vol 0; @0.5; setui; @0.3; settings key devinfo; @0.5; devinfo page; simusb plug; @2.5; devinfo page; devinfo tap usb; @0.3; devinfo page" && {
+    p=$(dpl)
+    grep -qx 'USB dongle: not detected\|USB 小尾巴：沒偵測到' <<<"$p" || { EVID="$(grep -i 'USB' <<<"$p" | head -3 | tr '\n' '|')"; fail devinfo_usb_none; }
+    grep -qE '^(USB dongle|USB 小尾巴)[:：] ?hifi audio · 16 bit · 8–48 kHz$' <<<"$p" || { EVID="$(grep -i 'USB' <<<"$p" | tr '\n' '|')"; fail devinfo_usb_dac; }
+    grep -qx 'Detect the USB dongle again\|重新偵測 USB 小尾巴' <<<"$p" || fail devinfo_usb_row
+    grep -q '^APP usbdac rescan devices=1$' <<<"$out" || { EVID="$(grep '^APP usbdac' <<<"$out" | tr '\n' '|')"; fail devinfo_usb_rescan_called; }; }
 fi
 
 if [ -n "$DEVINFO_FP" ]; then

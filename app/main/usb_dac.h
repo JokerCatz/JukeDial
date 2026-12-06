@@ -23,4 +23,11 @@ const pc_dac_caps_t *usb_dac_rates(void);
 /* aud_sink_fn: float stereo (+-1.0 full scale, already volume-scaled) -> S24 (a 24-bit alt) or S16 with clipping into the PSRAM ring; when the ring is full it waits,
  * at most 30 ms, then drops the rest and counts it. Returns at once when no DAC is present. A new rate stops the stream, sets the clock, restarts. */
 void usb_dac_sink(const float *lr, int frames, uint32_t rate);
+/* What the OTG port holds, for the device info page (raw values; read from the UI task, a value may be one update old). */
+typedef enum { USB_DAC_NONE, USB_DAC_OK, USB_DAC_NOAUDIO, USB_DAC_NOALT, USB_DAC_SPEED } usb_dac_state_t;   /* NOAUDIO/NOALT/SPEED: attached, not usable as a DAC */
+typedef struct { usb_dac_state_t state; char product[48]; uint16_t vid, pid; uint8_t bits; uint32_t rate_min, rate_max; /* 0 when the clock answered nothing */ } usb_dac_status_t;
+void usb_dac_status(usb_dac_status_t *out);
+/* Manual re-detection (any task, returns at once): when no DAC is working, the device the host holds is read again from its descriptors (a device that was not ready the
+ * first time, or whose attach was missed). A working DAC is left alone. The result shows in usb_dac_status a moment later. */
+void usb_dac_rescan(void);
 void usb_dac_print(void);                             /* console "usbdac": APP usbdac present= rate= playing= xfers= bad= drops= hot= <info> | APP usbdac none reason=noaudio|noalt */

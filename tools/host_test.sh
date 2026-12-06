@@ -20,4 +20,5 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 "$B/test_fxref" | grep
 python3 tools/simtools/test_ui_baseline.py
 python3 tools/simtools/test_sim_diff.py
 python3 tools/check/check_face_centering.py
+python3 tools/release/test_release_notes.py   # tools/release.py: short notes per host, unchanged card pack / web tool linked instead of attached
 python3 tools/fonts/test_add_glyphs.py   # skips itself when fontTools is not installed (tools/requirements-fonts.txt)

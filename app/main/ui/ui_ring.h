@@ -17,6 +17,7 @@ int  ui_ring_per(lv_obj_t *ring);                /* the cells a page of this rin
 int  ui_ring_get_page(lv_obj_t *ring);           /* 0-based; 0 for NULL */
 int  ui_ring_selected(lv_obj_t *ring);           /* -1 none */
 void ui_ring_set_center_text(lv_obj_t *ring, const char *text);   /* menu mode: the centre shows this instead of "Close" (copied; NULL = the default); other rings: shown until the next selection */
+void ui_ring_set_dialog(lv_obj_t *ring);                /* a plain ask of three cells (one page): the LAST item (Close) sits at the round ring's bottom cell; the square grid gives the FIRST item (the action) a whole row, the other two under it side by side. Without it the cells follow each other */
 void ui_ring_set_close(lv_obj_t *ring, ui_ring_back_cb on_close);   /* select-then-confirm rings: a tap on the centre with nothing selected calls this (the page's own way to close the ring) */
 void ui_ring_set_system(lv_obj_t *ring, int idx);
 /* The rules every ring shares (UI rework Task 3), all in ui_ring.c:

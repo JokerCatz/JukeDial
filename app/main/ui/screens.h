@@ -102,6 +102,7 @@ void lists_open(int tool);              /* Tools list toys (scr_lists.c): 0 Lunc
 bool lists_cmd(const char *args);       /* a list tool on top: spin | stop | btn N | group | stat; false = not handled */
 void vocab_open(void);                  /* Tools vocabulary (scr_vocab.c, spec 2026-11-11-vocab-design.md) */
 void vocab_cmd(const char *args);       /* console "vocab ..." */
+extern const ui_screen_t scr_usbask;   /* the ask when a computer is plugged in on the drive side (usb_mode.c pushes it) */
 extern const ui_screen_t scr_explain;  /* arg: const ui_help_t *; the page of every 說明 entry (ui_help.h) */
 extern const ui_screen_t scr_pair;     /* a phone asks to pair: six digits, Pair / Reject */
 extern const ui_screen_t scr_chip_games;   /* arg: system name (kept alive by the caller) */

@@ -44,7 +44,7 @@ try:
     if r.returncode: bad.append('release failed: ' + r.stderr[-300:])
     else:
         o = os.path.join(t, 'out', '2026.01.01'); have = set(os.listdir(o))
-        want = {'jukedial-2026.01.01-round.bin', 'jukedial-2026.01.01-fakepod.bin', 'jukedial-2026.01.01-card.zip', 'jukedial-2026.01.01-webtool.zip', 'SHA256SUMS', 'RELEASE_NOTES.md'}
+        want = {'jukedial-2026.01.01-round.bin', 'jukedial-2026.01.01-fakepod.bin', 'jukedial-2026.01.01-card.zip', 'jukedial-2026.01.01-webtool.zip', 'SHA256SUMS', 'RELEASE_NOTES.github.md', 'RELEASE_NOTES.gitee.md'}
         if have != want: bad.append('files: ' + str(sorted(have ^ want)))
         for b, d in (('round', rb), ('fakepod', fb)):   # the re-split, here independently of release.py's own check
             m = open(os.path.join(o, f'jukedial-2026.01.01-{b}.bin'), 'rb').read()
@@ -78,6 +78,15 @@ try:
         if open(os.path.join(o, 'jukedial-2026.01.01-round.bin'), 'rb').read() == open(os.path.join(o, 'jukedial-2026.01.01-fakepod.bin'), 'rb').read(): bad.append('the two images are the same file')
         if run('--out', os.path.join(t, 'out'), '--build-dir', rb, '--fakepod-build-dir', fb).returncode == 0: bad.append('an existing release folder was overwritten')
         if run('--out', os.path.join(t, 'out'), '--build-dir', rb, '--fakepod-build-dir', fb, '--force').returncode: bad.append('--force failed')
+        # --prev-dir: the same card pack and web tool as the previous release (here: this one renamed 2026.00.31) are linked, not attached (tools/release/test_release_notes.py has the details)
+        pv = os.path.join(t, 'prev', '2026.00.31'); os.makedirs(pv)
+        for k in ('card', 'webtool'): shutil.copy(os.path.join(o, f'jukedial-2026.01.01-{k}.zip'), os.path.join(pv, f'jukedial-2026.00.31-{k}.zip'))
+        r = run('--out', os.path.join(t, 'o7'), '--build-dir', rb, '--fakepod-build-dir', fb, '--prev-dir', pv, '--prev-version', '2026.00.31')
+        o7 = os.path.join(t, 'o7', '2026.01.01')
+        if r.returncode: bad.append('release with --prev-dir failed: ' + r.stderr[-300:])
+        elif set(os.listdir(o7)) != want - {'jukedial-2026.01.01-card.zip', 'jukedial-2026.01.01-webtool.zip'} | {'LINKED.json'} or 'zip' in open(os.path.join(o7, 'SHA256SUMS')).read() \
+                or 'releases/download/2026.00.31/jukedial-2026.00.31-card.zip' not in open(os.path.join(o7, 'RELEASE_NOTES.gitee.md'), encoding='utf-8').read():
+            bad.append('unchanged card / web tool were not linked: ' + str(sorted(os.listdir(o7))))
     r = run('--out', os.path.join(t, 'o2'), '--build-dir', rb, '--fakepod-build-dir', os.path.join(t, 'nope'))
     if r.returncode == 0 or 'make build-fakepod' not in r.stderr: bad.append('a missing FakePod build was accepted')
     wrong = build('wrong', 'fakepod', marker=b'JUKEDIAL_BOARD=jc3636f118;\0')

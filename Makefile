@@ -57,7 +57,7 @@ help:
 	@echo "make web            settings page on http://localhost:8000/ (Chrome/Edge, Web Serial)"
 	@echo "make webcheck       check the page without a board (pretend serial port, headless Chrome)"
 	@echo "make web-publish    build dist/ = the flashing/settings page only (it hosts no firmware); WEB_PUBLISH_ARGS='--fonts fonts --noto DIR'"
-	@echo "make release        local release (no upload): build both boards -> release/<version>/ (one merged image per board, card pack, SHA256SUMS, notes); NOTES=notes.json"
+	@echo "make release        local release (no upload): build both boards -> release/<version>/ (one merged image per board, card pack, web tool, SHA256SUMS, notes per host); NOTES=notes.json PREV=<previous version> (release/<PREV>/: unchanged card / web tool linked, not attached)"
 	@echo "make status         one status request over the settings protocol"
 	@echo "make ctl CMD='{\"op\":\"stations_get\"}'   any settings-protocol request"
 	@echo "make size / menuconfig / clean"
@@ -462,12 +462,14 @@ webcheck:
 web-publish:
 	python3 tools/web_publish.py --out dist $(WEB_PUBLISH_ARGS)
 
-# a release, local only (no upload): builds both boards and writes release/<version>/ = one merged image per board + the card pack + SHA256SUMS + RELEASE_NOTES.md (the files the owner uploads
-# as Release assets).  NOTES=<json with zh-TW / zh-CN / en> is required; version = version.txt when present; needs fonts/ui-{tc,sc,ext}.ttf; refuses stale / dirty / mismatched builds (tools/release.py).
+# a release, local only (no upload): builds both boards and writes release/<version>/ = one merged image per board + the card pack + the web tool zip + SHA256SUMS + RELEASE_NOTES.{github,gitee}.md
+# (the files the owner uploads as Release assets).  NOTES=<json with zh-TW / zh-CN / en, a list of short bullets each> is required; PREV=<previous version> compares the card pack / web tool zip with
+# release/<PREV>/ and links an unchanged one instead of attaching it (without PREV everything is attached; a public clone without release/<PREV>/: RELEASE_ARGS='--prev-dir DIR --prev-version V');
+# version = version.txt when present; needs fonts/ui-{tc,sc,ext}.ttf; refuses stale / dirty / mismatched builds (tools/release.py).
 release: build build-fakepod
-	@test -n "$(NOTES)" || { echo "STOP: make release NOTES=notes.json  (JSON with the keys zh-TW zh-CN en)"; exit 1; }
+	@test -n "$(NOTES)" || { echo "STOP: make release NOTES=notes.json [PREV=<previous version>]  (JSON with the keys zh-TW zh-CN en, each a list of bullets)"; exit 1; }
 	python3 tools/web_publish.py --out dist --fonts fonts
-	ESPTOOL_PY=$(PY) python3 tools/release.py --out release --fonts fonts --dist dist --notes-json $(NOTES) $(RELEASE_ARGS)
+	ESPTOOL_PY=$(PY) python3 tools/release.py --out release --fonts fonts --dist dist --notes-json $(NOTES) $(if $(PREV),--prev-dir release/$(PREV) --prev-version $(PREV)) $(RELEASE_ARGS)
 
 # the TF card template zip (tools/gen/make_card_zip.py) -> .local/card-template.zip, then the host check
 # our own synthesised noise scene pack (tools/gen/make_noise_pack.py) -> .local/library_free.muk (CC0; never in git), then the engine-reader test over it

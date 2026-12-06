@@ -49,6 +49,7 @@ typedef struct {
     int nicons;
     lv_obj_t *back_btn;            /* bubble style: the Back button (hidden since GS: the up flick runs on_back) */
     lv_obj_t *bubble;              /* GS: the page-count bubble (ui_page_bubble), hidden with one page */
+    bool dialog;                   /* ui_ring_set_dialog: a plain ask (one page, 3 cells): the round ring puts the LAST item at the bottom cell, the square grid gives the FIRST one a whole row */
 } ring_t;
 
 /* ---- segmented ring (user 2026-11-09: a ring cut into segments instead of bubbles) ----
@@ -56,6 +57,13 @@ typedef struct {
  * the bottom-right segment is "next page" (6 items a page). System segments have their own colour. Centre = confirm. */
 #define SEG_RO UI_RING_RO
 #define SEG_RI UI_RING_RI
+/* the item shown in slot k of the segmented ring / grid (an index >= n = the slot is empty). A dialog ring (one page, style 1, round) keeps its last item at the bottom cell (slot per - 1),
+ * the others from slot 0; every other ring: the slots in order of the page */
+static int slot_idx(const ring_t *r, int k)
+{
+    if (r->dialog && UI_ROUND && r->style && r->n >= 2 && r->n <= r->per) return k == r->per - 1 ? r->n - 1 : k < r->n - 1 ? k : r->n;
+    return r->page * r->per + k;
+}
 static float seg_angle(int k) { return 135.0f + 45.0f * (float)k; }   /* GS: eight cells round the ring, the bottom one (k 7, 90 deg) is a cell like the others */   /* screen degrees */
 
 /* The square panel's grid (UI_RING_BOX_*, ui_geom.h): cell c = row * 2 + col, rows from UI_RGRID_TOP; the ring's slot k (0..UI_RING_PER_PAGE, the last is Back) is cell k, Back is cell 7. */
@@ -100,6 +108,13 @@ static void grid_geom(const ring_t *r, int slot, grect_t *g)              /* the
     int i = 0;
     for (int k = 0; k < slot; k++) i += slot_used(r, k);
     g->used = slot_used(r, slot);
+    if (r->dialog && u == 3) {                  /* a dialog of three: the first item a whole row, the other two side by side under it */
+        g->w = i == 0 ? full : grid_cell_w();
+        g->h = h;
+        g->x = UI_RGRID_MX + (i == 0 ? 0 : (i - 1) * (grid_cell_w() + UI_RGRID_GAP));
+        g->y = y0 + (i == 0 ? 0 : 1) * (h + UI_RGRID_GAP);
+        return;
+    }
     const bool lone = u <= 2 || (u % 2 && i == u - 1);
     g->w = lone ? full : grid_cell_w();
     g->h = h;
@@ -259,7 +274,7 @@ static void refresh(ring_t *r)
     int pages = (r->n + r->per - 1) / r->per;
     if (r->style) {
         for (int i = 0; i < UI_RING_PER_PAGE; i++) {
-            int idx = r->page * r->per + i;
+            int idx = slot_idx(r, i);
             const char *ic = idx < r->n ? icon_of(r, idx) : NULL;
             fit_text(r->seg_label[i], ic && UI_ROUND ? "" : idx < r->n ? r->labels[idx] : close_cell(r) && i == UI_RING_PER_PAGE - 1 ? T(S_CLOSE) /* Close */ : "", UI_RING_LABEL_W);
             lv_obj_set_style_text_color(r->seg_label[i], is_help(r, idx) && idx != r->sel ? UI_HELP_TEXT : UI_FG, 0);
@@ -274,7 +289,7 @@ static void refresh(ring_t *r)
         lv_obj_set_style_text_color(r->center_label, (r->sel >= 0 && !r->immediate) || (r->immediate && r->armed < 0 && !r->center_text) ? UI_FG : UI_DIM, 0);
         if (!UI_ROUND) {
             for (int k = 0; k < UI_RING_PER_PAGE; k++)             /* the labels follow the layout (it can change with the ring's content) */
-                seg_place(r, k, r->page * r->per + k < r->n && icon_of(r, r->page * r->per + k));
+                seg_place(r, k, slot_idx(r, k) < r->n && icon_of(r, slot_idx(r, k)));
             if (close_cell(r) && r->armed < 0) lv_obj_add_flag(r->center, LV_OBJ_FLAG_HIDDEN);
             else lv_obj_remove_flag(r->center, LV_OBJ_FLAG_HIDDEN);
         }
@@ -333,7 +348,7 @@ static void delete_cb(lv_event_t *e)
 /* The look of segment k (0..UI_RING_PER_PAGE, the last is Back): the one place that decides a segment's colour. */
 static lv_color_t cell_look(const ring_t *r, int k)
 {
-    int idx = r->page * r->per + k;
+    int idx = slot_idx(r, k);
     bool sys = false;
     bool used = idx < r->n;   /* GS: no Back cell, no Next page cell: the up flick goes back, the side flicks turn pages */
     bool sysitem = !sys && idx < 128 && (r->sysmask[idx >> 5] >> (idx & 31) & 1);
@@ -459,7 +474,7 @@ static void seg_click(lv_event_t *e)
         else if (r->sel < 0 && r->on_close) r->on_close();
         return;
     }
-    int slot = k - 1, idx = r->page * r->per + slot;   /* k 1 = bottom left (135 deg) */
+    int slot = k - 1, idx = slot_idx(r, slot);   /* k 1 = bottom left (135 deg) */
     if (idx >= r->n) { disarm(r); return; }
     if (r->immediate) { tap_cell(r, idx); return; }
     if ((idx == r->sel || now_item(r, idx)) && r->on_pick) { r->on_pick(idx); return; }   /* the selected cell again = the centre */
@@ -475,7 +490,7 @@ static void seg_pressed(lv_event_t *e)
     if (!r->immediate || !r->pressmask) return;
     int k = seg_cell(r);
     if (k <= 0) return;
-    int slot = k - 1, idx = r->page * r->per + slot;
+    int slot = k - 1, idx = slot_idx(r, slot);
     if (idx >= r->n || idx >= 32 || !(r->pressmask >> idx & 1)) return;
     r->pressed_done = true;
     tap_cell(r, idx);
@@ -722,6 +737,14 @@ void ui_ring_set_center_text(lv_obj_t *ring, const char *text)
     } else if (text) centre_text(r, text);
 }
 
+void ui_ring_set_dialog(lv_obj_t *ring)
+{
+    ring_t *r = ring ? lv_obj_get_user_data(ring) : NULL;
+    if (!r) return;
+    r->dialog = true;
+    refresh(r);
+    if (r->cont) lv_obj_invalidate(r->cont);
+}
 void ui_ring_set_close(lv_obj_t *ring, ui_ring_back_cb on_close)
 {
     if (ring) ((ring_t *)lv_obj_get_user_data(ring))->on_close = on_close;

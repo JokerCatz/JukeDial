@@ -86,7 +86,7 @@ AS=app/main/audio_svc.c; UD=app/main/usb_dac.c
   && sed -n '/^static void task(void \*arg)/,/^}/p' $AS | awk '/aud_sink_fn sink = s_sink;/{a=NR} /__atomic_load_n\(&s_sink_rates/{b=NR} END{exit !(a && b > a)}' \
   && grep -q 'if (P.sink != rates || P.sink_gen != gen) { P.sink = rates; P.sink_gen = gen; switch_rate(replan()); info_update(); }' $AS \
   && grep -q 'vol_out_switch(PC_VOUT_USB, NULL, usb_dac_sink, usb_dac_rates());' app/main/out_pick.c \
-  && grep -q 'if (a->bits == 24 && (a->subslot == 3 || a->subslot == 4)) return 2;' $UD && grep -q 'else if (deep) pc_f32_to_s32(lr + i \* 2, s_ring + j, 2);' $UD; } || fail usbdac_t4_board_order
+  && grep -q 'if (a->bits == 24 && (a->subslot == 3 || a->subslot == 4)) return 3;' $UD && grep -q 'if (a->bits == 32 && a->subslot == 4) return 2;' $UD && grep -q 'int16_t h = s32_to_s16((int32_t)v, &rng);' $UD && grep -q 'else if (deep) pc_f32_to_s32(lr + i \* 2, s_ring + j, 2);' $UD; } || fail usbdac_t4_board_order
 # fix 1: a hi-res rate the DAC offers but cannot stream (the board: no internal heap for its ISO buffers) lowers the set's ceiling below it and the playing track
 # re-plans to the next halving (384k -> 192k), the output stays the DAC (no new switch order, the headset list untouched); a rate at or below 48k, or none plugged: refused
 nowrun usbdac_failrate_replans "screen on; vol 0; @0.5; simusb plug rate=384000; @0.3; mp3ui; @0.3; simaudiorate 384000 1; mp3 1; @0.5; audio info; simusb failrate 384000; @0.3; audio info; vol; simusb failrate 48000" && {

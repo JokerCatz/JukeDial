@@ -43,7 +43,7 @@ static const char *TAG = "usbdac";
 typedef struct { uint8_t ifn, alt, ep; uint16_t mps; uint8_t channels, subslot, bits, interval; } as_alt_t;   /* interval: the OUT endpoint's bInterval */
 typedef struct { uint32_t mn, mx, step; } rate_range_t;
 typedef struct { uint8_t kind, addr; uint32_t rate; } dac_msg_t;
-enum { MSG_ATTACH, MSG_GONE, MSG_PLAY };
+enum { MSG_ATTACH, MSG_GONE, MSG_PLAY, MSG_RESCAN };
 enum { WHY_NONE, WHY_NOAUDIO, WHY_NOALT, WHY_SPEED };   /* WHY_SPEED (fix wave): not high speed, or a bInterval other than 1 (the stream sends every microframe) */
 
 static usb_dac_event_fn s_on_change;
@@ -127,7 +127,8 @@ static esp_err_t ctl(uint8_t reqtype, uint8_t req, uint16_t val, uint16_t idx, v
 static int alt_rank(const as_alt_t *a)
 {
     if (a->channels != 2) return 0;
-    if (a->bits == 24 && (a->subslot == 3 || a->subslot == 4)) return 2;
+    if (a->bits == 24 && (a->subslot == 3 || a->subslot == 4)) return 3;
+    if (a->bits == 32 && a->subslot == 4) return 2;      /* we have 24 bits to give: the low byte is zero */
     return a->subslot == 2 && a->bits == 16 ? 1 : 0;
 }
 static void alt_close(const as_alt_t *cand, as_alt_t *best, bool *best_ok)
@@ -147,7 +148,8 @@ static bool parse_config(const uint8_t *p, size_t total)
             cur_cls = d[5]; cur_sub = d[6];
             have_cand = false;
             if (cur_cls == 1) audio = true;
-            if (cur_cls == 1 && cur_sub == 2 && d[4] == 1) { cand = (as_alt_t){ .ifn = d[2], .alt = d[3] }; have_cand = true; }
+            if (cur_cls == 1 && cur_sub == 2 && d[4] >= 1) {   /* 2 endpoints = asynchronous: data OUT + feedback IN (the IN one is skipped below) */
+                cand = (as_alt_t){ .ifn = d[2], .alt = d[3] }; have_cand = true; }
             if (cur_cls == 1 && cur_sub == 1) s_ac_if = d[2];
         } else if (type == 0x24 && cur_cls == 1 && len >= 4) {   /* class-specific */
             uint8_t sub = d[2];
@@ -245,12 +247,26 @@ static int ring_get(int32_t *dst, int frames)   /* the stream's side */
 static int inflight(void) { return __atomic_load_n(&s_inflight, __ATOMIC_ACQUIRE); }
 static void inflight_sub(void) { __atomic_sub_fetch(&s_inflight, 1, __ATOMIC_ACQ_REL); }
 
+/* left-justified int32 -> int16, rounded. A sample whose low 16 bits are zero (every 16-bit source, silence) is exact; any other gets TPDF dither
+ * (two uniform 16-bit values) so the truncation error is noise, not distortion. Same as NightStandNano's nsn_s32_to_s16. */
+static int16_t s32_to_s16(int32_t v, uint32_t *rng)
+{
+    int64_t x = v;
+    if (v & 0xFFFF) {
+        uint32_t r = *rng; r ^= r << 13; r ^= r >> 17; r ^= r << 5; *rng = r;
+        x += (int64_t)(r & 0xFFFF) + (int64_t)(r >> 16) - 65536;
+    }
+    x = (x + 0x8000) >> 16;
+    return x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)x;
+}
+
 /* the next 2 ms of the ring into t (the stream's reader side: only stream_start before any submit, then only iso_cb) */
 static void fill(usb_transfer_t *t)
 {
     const int ch = s_alt.channels, slot = s_alt.subslot;
     int total = 0, total_frames = 0;
     int32_t src[PKT_MAX_FR * 2];
+    static uint32_t rng = 0x9E3779B9u;               /* dither state of a 16-bit alt (the one reader's) */
     uint8_t *out = t->data_buffer;
     for (int i = 0; i < ISO_PKTS; i++) {
         s_acc += s_rate;
@@ -262,7 +278,7 @@ static void fill(usb_transfer_t *t)
         for (int f = 0; f < frames; f++) {            /* stereo left-justified 32-bit in -> the DAC's slot format (little-endian, the top bytes) */
             for (int c = 0; c < ch; c++) {
                 uint32_t v = (uint32_t)src[f * 2 + (c & 1)];
-                if (slot == 2) { out[0] = v >> 16; out[1] = v >> 24; out += 2; }
+                if (slot == 2) { int16_t h = s32_to_s16((int32_t)v, &rng); out[0] = (uint8_t)h; out[1] = (uint8_t)(h >> 8); out += 2; }
                 else if (slot == 3) { out[0] = v >> 8; out[1] = v >> 16; out[2] = v >> 24; out += 3; }
                 else { out[0] = v; out[1] = v >> 8; out[2] = v >> 16; out[3] = v >> 24; out += 4; }
             }
@@ -300,7 +316,11 @@ static void stream_stop(void)
         return;
     }
     for (int i = 0; i < ISO_XFERS; i++) if (s_xfer[i]) { usb_host_transfer_free(s_xfer[i]); s_xfer[i] = NULL; }
-    if (s_dev && s_streaming) { usb_host_endpoint_clear(s_dev, s_alt.ep); usb_host_interface_release(s_cli, s_dev, s_as_if); }
+    if (s_dev && s_streaming) {
+        usb_host_endpoint_clear(s_dev, s_alt.ep);
+        if (s_live && ctl(0x01, 0x0B, 0, s_as_if, NULL, 0) != ESP_OK) ESP_LOGW(TAG, "SET_INTERFACE alt 0 failed");   /* back to the idle alt (not when the device is gone: it would only time out) */
+        usb_host_interface_release(s_cli, s_dev, s_as_if);
+    }
     s_streaming = false;
 }
 
@@ -323,6 +343,10 @@ static esp_err_t stream_start(uint32_t rate)
     }
     e = usb_host_interface_claim(s_cli, s_dev, s_as_if, s_alt.alt);
     if (e != ESP_OK) { ESP_LOGE(TAG, "claim AS interface failed: %s", esp_err_to_name(e)); s_stuck = true; return e; }   /* fix wave: no rate can stream on this device */
+    /* usb_host_interface_claim only allocates the pipes: the DAC is told to switch to the streaming alt by SET_INTERFACE. Without it the isochronous
+     * data goes to an endpoint the DAC has not enabled, and (seen on a DAWN PRO2 in NightStandNano) the DAC then stops answering on EP0 until a power cycle. */
+    e = ctl(0x01, 0x0B, s_alt.alt, s_as_if, NULL, 0);
+    if (e != ESP_OK) { ESP_LOGE(TAG, "SET_INTERFACE alt %d failed: %s", s_alt.alt, esp_err_to_name(e)); usb_host_interface_release(s_cli, s_dev, s_as_if); return e; }
     s_rate = rate; s_acc = 0; s_stop = false; __atomic_store_n(&s_inflight, 0, __ATOMIC_RELEASE);
     s_streaming = true;   /* stream_stop releases the interface from here on */
     for (int i = 0; i < ISO_XFERS; i++) {
@@ -501,6 +525,17 @@ static void on_attach(uint8_t addr)
     if (ok && s_on_change) s_on_change(true);
 }
 
+/* a working DAC is left alone; otherwise the device the host holds is opened and read again (a device that was not ready, or whose attach event was missed) */
+static void do_rescan(void)
+{
+    if (s_live) return;
+    if (s_dev) on_gone();
+    uint8_t addr[4]; int n = 0;
+    if (usb_host_device_addr_list_fill(sizeof addr, addr, &n) != ESP_OK) n = 0;
+    printf("APP usbdac rescan devices=%d\n", n);
+    if (n > 0) on_attach(addr[0]);
+}
+
 static void dac_task(void *arg)
 {
     (void)arg;
@@ -510,6 +545,7 @@ static void dac_task(void *arg)
         if (m.kind == MSG_ATTACH) { if (s_dev) on_gone(); on_attach(m.addr); }
         else if (m.kind == MSG_GONE) { if (s_dev) on_gone(); }
         else if (m.kind == MSG_PLAY) do_play(m.rate);
+        else if (m.kind == MSG_RESCAN) do_rescan();
     }
 }
 
@@ -520,7 +556,8 @@ esp_err_t usb_dac_start(usb_dac_event_fn on_change)
     s_ring = heap_caps_calloc(RING_FR * 2, sizeof(int32_t), MALLOC_CAP_SPIRAM);
     s_q = xQueueCreate(8, sizeof(dac_msg_t)); s_ctl_done = xSemaphoreCreateBinary(); s_space = xSemaphoreCreateBinary();
     if (!s_ring || !s_q || !s_ctl_done || !s_space) return ESP_ERR_NO_MEM;
-    const usb_host_config_t hc = { .intr_flags = ESP_INTR_FLAG_LEVEL1 };
+    /* FIFO lines (4 bytes each): a DAC whose stream endpoint takes 776 bytes per microframe (DAWN PRO2) does not fit the default periodic FIFO (512 bytes) */
+    const usb_host_config_t hc = { .intr_flags = ESP_INTR_FLAG_LEVEL1, .fifo_settings_custom = { .nptx_fifo_lines = 128, .ptx_fifo_lines = 256, .rx_fifo_lines = 130 } };
     esp_err_t e = usb_host_install(&hc);
     if (e != ESP_OK) return e;
     const usb_host_client_config_t cc = { .is_synchronous = false, .max_num_event_msg = 5, .async = { .client_event_callback = client_cb } };
@@ -555,6 +592,20 @@ void usb_dac_info_line(char *buf, size_t n)
     if (s_nrng) snprintf(rates, sizeof rates, "%lu-%lu", (unsigned long)s_rate_min, (unsigned long)s_rate_max);
     else snprintf(rates, sizeof rates, "?");
     snprintf(buf, n, "%04x:%04x %s %s %dbit", s_vid, s_pid, s_product[0] ? s_product : "?", rates, s_alt.bits);
+}
+
+void usb_dac_status(usb_dac_status_t *o)
+{
+    memset(o, 0, sizeof *o);
+    o->state = !s_dev ? USB_DAC_NONE : s_live ? USB_DAC_OK : s_why == WHY_SPEED ? USB_DAC_SPEED : s_why == WHY_NOALT ? USB_DAC_NOALT : USB_DAC_NOAUDIO;
+    if (!s_dev) return;
+    snprintf(o->product, sizeof o->product, "%s", s_product);
+    o->vid = s_vid; o->pid = s_pid; o->bits = s_alt.bits; o->rate_min = s_rate_min; o->rate_max = s_rate_max;
+}
+
+void usb_dac_rescan(void)
+{
+    if (s_q) post(MSG_RESCAN, 0, 0);
 }
 
 void usb_dac_print(void)

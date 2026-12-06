@@ -23,13 +23,14 @@
 #include "ui_help.h"
 #include "ui_kit.h"
 #include "ui_theme.h"
+#include "usb_dac.h"
 
 enum {
     L_BOARD, L_FW, L_PACK, L_CHIP,
     L_BATT, L_VOLT, L_SRC, L_PMU,
     L_RES, L_BRIGHT, L_ROT,
     L_OUT, L_VOL, L_PLAY, L_DRIVE, L_DAC,
-    L_HP,
+    L_USB, L_HP,
     L_BT_MODE, L_BT_STATUS, L_BT_CODEC, L_BT_LIVE, L_BT_BEST, L_BT_ACT, L_CAST,
     L_WIFI, L_RSSI, L_IP,
     L_CAP, L_FREE, L_FS, L_CLK, L_LIB,
@@ -43,7 +44,7 @@ enum {
 enum { HP_IDLE, HP_RUN, HP_OTHER, HP_DONE };         /* OTHER: a measurement this page did not start (an earlier visit's) is still running */
 
 /* PSRAM (no internal RAM): the page's objects and its copy of the readers' values, cleared when the page goes (nothing is kept) */
-EXT_RAM_BSS_ATTR static lv_obj_t *s_list, *s_l[L_N], *s_hp_row, *s_card_row;
+EXT_RAM_BSS_ATTR static lv_obj_t *s_list, *s_l[L_N], *s_hp_row, *s_card_row, *s_usb_row;
 EXT_RAM_BSS_ATTR static devinfo_static_t s_st;
 EXT_RAM_BSS_ATTR static devinfo_cheap_t s_ch;
 EXT_RAM_BSS_ATTR static devinfo_exp_t s_ex;
@@ -124,6 +125,38 @@ static const char *out_name(pc_vout_t o)
     }
 }
 
+static void khz_text(char *b, size_t n, uint32_t hz)   /* Hz -> kHz, one decimal only when it is not whole */
+{
+    if (hz % 1000) snprintf(b, n, "%u.%u", (unsigned)(hz / 1000), (unsigned)(hz % 1000 / 100));
+    else snprintf(b, n, "%u", (unsigned)(hz / 1000));
+}
+
+/* what the OTG port holds now: a working DAC (name, bit depth, rates), a device that is no DAC and why, or nothing */
+static void fill_usb(void)
+{
+    usb_dac_status_t u;
+    usb_dac_status(&u);
+    char v[160], lo[16], hi[16];
+    if (u.state == USB_DAC_OK) {
+        snprintf(v, sizeof v, "%s", u.product[0] ? u.product : "USB DAC");
+        if (u.bits) { size_t l = strlen(v); snprintf(v + l, sizeof v - l, " · %u bit", (unsigned)u.bits); }
+        if (u.rate_max) { khz_text(lo, sizeof lo, u.rate_min); khz_text(hi, sizeof hi, u.rate_max); size_t l = strlen(v); snprintf(v + l, sizeof v - l, " · %s–%s kHz", lo, hi); }
+    } else if (u.state == USB_DAC_NONE) snprintf(v, sizeof v, "%s", T(S_DI_USB_NONE) /* 沒偵測到 */);
+    else {
+        const char *why = u.state == USB_DAC_SPEED ? T(S_DI_USB_SPEED) /* 已接上，但不是 High Speed */ : u.state == USB_DAC_NOALT ? T(S_DI_USB_NOALT) /* 已接上，但沒有可播放的設定 */ : T(S_DI_USB_NOAUDIO) /* 已接上，但沒有音訊功能 */;
+        snprintf(v, sizeof v, "%s%s%04x:%04x", why, "\n", u.vid, u.pid);
+    }
+    line_f(L_USB, T(S_DI_USB) /* USB 小尾巴：%s */, v);
+}
+
+static void usb_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_arm_cancel();
+    usb_dac_rescan();
+    line_f(L_USB, T(S_DI_USB) /* USB 小尾巴：%s */, T(S_DI_USB_SCAN) /* 偵測中… */);   /* the next 2 s tick shows what was found */
+}
+
 static const char *bt_mode_name(bt_mode_t m)
 {
     switch (m) {
@@ -155,6 +188,7 @@ static void fill_cheap(void)
     snprintf(b, sizeof b, T(S_DI_ROT) /* 方向：%s */, s_ch.rotation ? "180°" : "0°");
     set_line(L_ROT, b);
     line_f(L_OUT, T(S_DI_OUT) /* 目前輸出：%s */, out_name(s_ch.out));
+    fill_usb();
     snprintf(b, sizeof b, T(S_DI_VOL) /* 音量：%d */, s_ch.volume);
     set_line(L_VOL, b);
     {                                                                  /* what plays on the output that carries it now (out_status_get), in the outstat formatters' words */
@@ -313,7 +347,7 @@ static void create(lv_obj_t *p, void *arg)
 {
     (void)arg;
     memset(s_l, 0, sizeof s_l);
-    s_hp_row = s_card_row = NULL;
+    s_hp_row = s_card_row = s_usb_row = NULL;
     s_ex_have = false;
     s_ex_due = true;
     s_ticks = 0;
@@ -333,6 +367,8 @@ static void create(lv_obj_t *p, void *arg)
     note(L_OUT); note(L_VOL); note(L_PLAY);
     if (!s_st.round) note(L_DRIVE);
     note(L_DAC);
+    note(L_USB);
+    s_usb_row = ui_list_row_wrap(s_list, T(S_DI_USB_ROW) /* 重新偵測 USB 小尾巴 */, UI_SYS, usb_cb, NULL);
     if (hp_meas_supported()) {                                         /* the FakePod's CS43131 (answering): the round board has no headphone group */
         ui_list_header(s_list, T(S_DI_G_HP) /* 耳機 */);
         s_hp_row = ui_list_row_wrap(s_list, T(S_DI_HP_ROW) /* 量測耳機阻抗 */, UI_SYS, hp_cb, NULL);
@@ -368,7 +404,7 @@ static void destroy(void)
 {
     devinfo_expensive_cancel(&s_ctx);                                  /* a read or a measurement still out: its result is dropped */
     hp_meas_cancel(&s_ctx);
-    s_list = s_hp_row = s_card_row = NULL;
+    s_list = s_hp_row = s_card_row = s_usb_row = NULL;
     memset(s_l, 0, sizeof s_l);
     s_ex_have = false;
     s_hp = HP_IDLE;
@@ -399,6 +435,6 @@ void scr_devinfo_cmd(const char *a)
         printf("APP devinfo page end\n");
         return;
     }
-    lv_obj_t *row = !strcmp(a, "meas") ? s_hp_row : !strcmp(a, "card") ? s_card_row : NULL;
+    lv_obj_t *row = !strcmp(a, "meas") ? s_hp_row : !strcmp(a, "card") ? s_card_row : !strcmp(a, "usb") ? s_usb_row : NULL;
     if (row) lv_obj_send_event(row, LV_EVENT_CLICKED, NULL); else printf("APP devinfo no row\n");
 }
