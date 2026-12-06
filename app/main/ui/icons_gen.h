@@ -119,3 +119,5 @@
 #define UI_ICON_L_MINUS      "\356\220\271"   /* U+E439 LINE minus: inline: step down */
 #define UI_ICON_L_PLUS       "\356\220\272"   /* U+E43A LINE plus: inline: step up */
 #define UI_ICON_L_ARROW      "\356\220\273"   /* U+E43B LINE arrow-right: inline: this card marker */
+#define UI_ICON_L_SEARCH     "\356\220\274"   /* U+E43C LINE search: inline: song search (the song tree's first row, the search keypad's results key) */
+#define UI_ICON_L_BACKSPACE  "\356\220\275"   /* U+E43D LINE backspace: inline: delete the last key (the search keypad) */

@@ -90,6 +90,7 @@ resume
 rg
 rg_untag
 rotate
+search_pad
 setup_url
 slot
 sound

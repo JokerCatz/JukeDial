@@ -34,7 +34,7 @@
 #include "pc/pc_speed.h"
 
 enum { R_SLEEP, R_AUTOOFF, R_THEME, R_STYLE, R_NOWFP, R_COVERS, R_BRIGHT, R_HAPTIC, R_TOYSFX, R_BTAUDIO, R_WIRED,   /* BTAUDIO: two groups, each its own page (the wired ceiling / hard limit moved into R_WIRED) */
-       R_XFADE, R_AMIGA, R_RATETEST, R_CARDTEST, R_WIFI, R_USB, R_REBOOT, R_RESCAN, R_LANG, R_ROTATE, R_EXPERIMENTAL, R_CPUCLK, R_TOUR, R_TIME, R_DIAG, R_DEVINFO, R_N };
+       R_XFADE, R_AMIGA, R_RATETEST, R_CARDTEST, R_WIFI, R_USB, R_REBOOT, R_RESCAN, R_LANG, R_ROTATE, R_EXPERIMENTAL, R_CPUCLK, R_TOUR, R_TIME, R_DIAG, R_DEVINFO, R_SRCHPAD, R_N };
 static lv_obj_t *s_rows[R_N], *s_col;
 EXT_RAM_BSS_ATTR static lv_obj_t *s_card;         /* Card unusable (cardfmt): the first row, only while the card may be formatted; PSRAM (no internal RAM) */
 static const int SLEEP_STEPS[] = { 0, 15, 30, 60, 90 };
@@ -45,13 +45,13 @@ static const char *const ROW_ICON[R_N] = {
     [R_SLEEP] = UI_ICON_L_MOON, [R_THEME] = UI_ICON_L_THEME, [R_STYLE] = UI_ICON_L_STYLE, [R_NOWFP] = UI_ICON_L_DISC, [R_COVERS] = UI_ICON_L_PHOTO, [R_BRIGHT] = UI_ICON_L_BRIGHT,
     [R_HAPTIC] = UI_ICON_L_VIBRATE, [R_TOYSFX] = UI_ICON_L_TOYSFX, [R_BTAUDIO] = UI_ICON_L_BLUETOOTH, [R_WIRED] = UI_ICON_L_WIRED, [R_XFADE] = UI_ICON_L_CROSSFADE, [R_AMIGA] = UI_ICON_L_MUSIC,
     [R_RATETEST] = UI_ICON_L_GAUGE, [R_CARDTEST] = UI_ICON_L_SD, [R_WIFI] = UI_ICON_L_WIFI, [R_USB] = UI_ICON_L_USB, [R_REBOOT] = UI_ICON_L_REBOOT, [R_RESCAN] = UI_ICON_L_RESCAN,
-    [R_LANG] = UI_ICON_L_LANG, [R_ROTATE] = UI_ICON_L_ROTATE, [R_EXPERIMENTAL] = UI_ICON_L_WARN, [R_CPUCLK] = UI_ICON_L_WARN, [R_TOUR] = UI_ICON_L_TOUR, [R_TIME] = UI_ICON_L_CLOCK, [R_AUTOOFF] = UI_ICON_L_MOON, [R_DIAG] = UI_ICON_L_SD, [R_DEVINFO] = UI_ICON_L_INFO,
+    [R_LANG] = UI_ICON_L_LANG, [R_ROTATE] = UI_ICON_L_ROTATE, [R_EXPERIMENTAL] = UI_ICON_L_WARN, [R_CPUCLK] = UI_ICON_L_WARN, [R_TOUR] = UI_ICON_L_TOUR, [R_TIME] = UI_ICON_L_CLOCK, [R_AUTOOFF] = UI_ICON_L_MOON, [R_DIAG] = UI_ICON_L_SD, [R_DEVINFO] = UI_ICON_L_INFO, [R_SRCHPAD] = UI_ICON_L_SEARCH,
 };
 
 /* The categories: the top page lists six, each opens scr_setgroup with only its rows (same row code). A row hidden on a board stays hidden. */
 enum { G_DISPLAY, G_SOUND, G_POWER, G_CARDCONN, G_ADVANCED, G_SYSTEM, G_N };
-static const int8_t GROUP_ROWS[G_N][7] = {
-    [G_DISPLAY] = { R_BRIGHT, R_THEME, R_STYLE, R_NOWFP, R_ROTATE, R_LANG, -1 },
+static const int8_t GROUP_ROWS[G_N][8] = {
+    [G_DISPLAY] = { R_BRIGHT, R_THEME, R_STYLE, R_NOWFP, R_ROTATE, R_LANG, R_SRCHPAD, -1 },   /* 搜尋鍵盤 last (2026-12-06) */
     [G_SOUND] = { R_WIRED, R_BTAUDIO, R_XFADE, R_AMIGA, R_TOYSFX, R_HAPTIC, -1 },
     [G_POWER] = { R_SLEEP, R_AUTOOFF, -1 },
     [G_CARDCONN] = { R_RESCAN, R_COVERS, R_CARDTEST, R_USB, R_WIFI, -1 },
@@ -124,6 +124,11 @@ static void refresh(void)
             break;
         }
         case R_TIME: snprintf(b, sizeof b, "%s", T(S_SET_TIME) /* Set time */); break;   /* opens its page */
+        case R_SRCHPAD: {                                                  /* the song search's first pad (scr_search.c): 0 auto (zhuyin in 繁中, letters otherwise), 1 zhuyin, 2 pinyin letters */
+            const int v = cfg_int("search_pad", 0);
+            snprintf(b, sizeof b, "%s: %s", T(S_SRCH_PAD) /* 搜尋鍵盤 */, v == 1 ? T(S_SRCH_PAD_ZHUYIN) /* 注音 */ : v == 2 ? T(S_SRCH_PAD_PINYIN) /* 拼音字母 */ : T(S_SRCH_PAD_AUTO) /* 自動 */);
+            break;
+        }
         case R_DEVINFO: snprintf(b, sizeof b, "%s", T(S_DI_TITLE) /* 裝置資訊 */); break;   /* opens the read-only device info page */
         case R_TOUR: snprintf(b, sizeof b, "%s", T(S_TOUR_REPLAY) /* Gesture tutorial */); break;   /* GS: plays the gesture tutorial again */
         default: snprintf(b, sizeof b, "%s", T(S_RESCAN_LIBRARY) /* Rescan library */); break;
@@ -168,6 +173,7 @@ static bool row_step(int r, int d)
         break;
     }   /* a half tap stops at 0 / the longest */
     case R_AMIGA: cfg_set_int("amiga_mix", ui_axis_idx(cfg_int("amiga_mix", 0), d, PC_AMIGA_N)); break;   /* four values: the next block of a playing module takes it (cfg.c pushes it to the backend) */
+    case R_SRCHPAD: cfg_set_int("search_pad", ui_axis_idx(cfg_int("search_pad", 0), d, 3)); break;   /* three values, wraps; the next search page takes it */
     case R_AUTOOFF: if (!ui_axis_would_wrap(power_pol_autooff_min(), pc_apo_step(power_pol_autooff_min(), d), d)) power_pol_autooff_step(d); break;
     case R_NOWFP: if (ui_axis_clamping()) { const int c = nowfp_style(), n = ui_axis_idx(c, d, 3); if (n != c) nowfp_style_step(n - c); } else nowfp_style_step(d); break;                              /* the next now-playing page takes it */
     case R_CPUCLK: {                                                       /* the list runs 320, 240, 160: a step by +1 goes DOWN in MHz; a half tap stops at the ends */
@@ -180,7 +186,7 @@ static bool row_step(int r, int d)
     refresh();
     return true;
 }
-static bool row_is_axis(int r) { return r == R_XFADE || r == R_AMIGA || r == R_AUTOOFF || r == R_NOWFP || r == R_CPUCLK || r == R_SLEEP || r == R_BRIGHT || r == R_THEME || r == R_LANG; }
+static bool row_is_axis(int r) { return r == R_XFADE || r == R_AMIGA || r == R_AUTOOFF || r == R_NOWFP || r == R_CPUCLK || r == R_SLEEP || r == R_BRIGHT || r == R_THEME || r == R_LANG || r == R_SRCHPAD; }
 
 static void row_cb(lv_event_t *e)
 {
@@ -287,7 +293,7 @@ static const struct { const char *key; int row; } KEYS[] = {
     { "sleep", R_SLEEP }, { "theme", R_THEME }, { "style", R_STYLE }, { "nowfp", R_NOWFP }, { "covers", R_COVERS }, { "bright", R_BRIGHT },
     { "haptic", R_HAPTIC }, { "toysfx", R_TOYSFX }, { "btaudio", R_BTAUDIO }, { "wired", R_WIRED },
     { "xfade", R_XFADE }, { "amiga", R_AMIGA }, { "ratetest", R_RATETEST }, { "cardtest", R_CARDTEST },
-    { "wifi", R_WIFI }, { "usb", R_USB }, { "reboot", R_REBOOT }, { "rescan", R_RESCAN }, { "lang", R_LANG }, { "rotate", R_ROTATE }, { "experimental", R_EXPERIMENTAL }, { "cpuclk", R_CPUCLK }, { "tour", R_TOUR }, { "time", R_TIME }, { "autooff", R_AUTOOFF }, { "diag", R_DIAG }, { "devinfo", R_DEVINFO },
+    { "wifi", R_WIFI }, { "usb", R_USB }, { "reboot", R_REBOOT }, { "rescan", R_RESCAN }, { "lang", R_LANG }, { "rotate", R_ROTATE }, { "experimental", R_EXPERIMENTAL }, { "cpuclk", R_CPUCLK }, { "tour", R_TOUR }, { "time", R_TIME }, { "autooff", R_AUTOOFF }, { "diag", R_DIAG }, { "devinfo", R_DEVINFO }, { "searchpad", R_SRCHPAD },
 };
 void scr_settings_tap_key(const char *key)
 {

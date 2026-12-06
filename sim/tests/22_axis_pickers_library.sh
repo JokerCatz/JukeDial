@@ -206,9 +206,9 @@ NOWFRESH=treefresh nowrun lt_navigate "scan; @1; mp3ui; @0.3; uiboxes; simtap 17
     l1=$(block_rows "$d" 2 | cut -d'|' -f2 | head -3 | tr '\n' '/'); l2=$(block_rows "$d" 3 | cut -d'|' -f2 | tr '\n' '/')
     l3=$(block_rows "$d" 4 | cut -d'|' -f2 | head -3 | tr '\n' '/'); l4=$(block_rows "$d" 5 | cut -d'|' -f2 | head -3 | tr '\n' '/')
     st=$(grep '^APP uistack' <<<"$d" | tr '\n' '|')
-    case "$l1" in "Shuffle this folder/a/b/"|"隨機播放這個資料夾/a/b/") ;; *) EVID="deep: $l1"; fail lt_navigate_open;; esac
-    case "$l2" in "Shuffle this folder/x/"|"隨機播放這個資料夾/x/") ;; *) EVID="a: $l2"; fail lt_navigate_sub;; esac
-    case "$l3" in "Shuffle this folder/a/b/"|"隨機播放這個資料夾/a/b/") ;; *) EVID="back to deep: $l3"; fail lt_navigate_back_level;; esac
+    case "$l1" in "Shuffle this f.../a/b/"|"隨機播放這"*"/a/b/") ;; *) EVID="deep: $l1"; fail lt_navigate_open;; esac   # the split first row (2026-12-06): the shuffle part is narrower, its text is cut with dots
+    case "$l2" in "Shuffle this f.../x/"|"隨機播放這"*"/x/") ;; *) EVID="a: $l2"; fail lt_navigate_sub;; esac
+    case "$l3" in "Shuffle this f.../a/b/"|"隨機播放這"*"/a/b/") ;; *) EVID="back to deep: $l3"; fail lt_navigate_back_level;; esac
     case "$l4" in "Shuffle all/root1/root2/"|"全部隨機/root1/root2/") ;; *) EVID="back to root: $l4"; fail lt_navigate_back_root;; esac
     [ "$st" = "APP uistack menu mp3|APP uistack menu mp3|APP uistack menu mp3|APP uistack menu|" ] || { EVID="$st"; fail lt_navigate_stack; }; }
 # shuffle scope: a folder with no song of its own plays the songs of its sub-folders (and nothing else); a folder with sub-folders includes them

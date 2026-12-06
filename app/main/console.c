@@ -1004,6 +1004,7 @@ static void run(void *arg)    /* LVGL context */
     else if (sscanf(c, "uipush %63s", buf64) == 1) {   /* leak cycles: open a screen the console has no command for */
         extern const ui_screen_t scr_colors;
         if (!strcmp(buf64, "menu")) ui_push(&scr_menu, NULL);
+        else if (!strcmp(buf64, "search")) ui_push(&scr_search, (void *)(intptr_t)-1);   /* song search over the whole library (leak cycles) */
         else if (!strcmp(buf64, "langpick")) ui_push(&scr_langpick, NULL);   /* i18n B: the first-boot picker, on demand (pictures) */
         else if (!strcmp(buf64, "settings")) ui_push(&scr_settings, NULL);
         else if (!strcmp(buf64, "favs")) ui_push(&scr_favs, NULL);
@@ -1079,6 +1080,7 @@ static void run(void *arg)    /* LVGL context */
     }
     else if (!strcmp(c, "mem")) memlog("cmd");
     else if (!strcmp(c, "mem settle")) { bsp_display_release_dma(); memlog("cmd"); }   /* as above (the player's console) */
+    else if (!strcmp(c, "search") || !strncmp(c, "search ", 7)) scr_search_cmd(c[6] ? c + 7 : "");   /* song search (scr_search.c): open [folder] | key <i> | hold | back | tap <n> | show */
     else if (!strcmp(c, "devinfo page")) scr_devinfo_cmd("page");   /* 裝置資訊頁: the page's shown texts, in order */
     else if (!strncmp(c, "devinfo tap ", 12)) scr_devinfo_cmd(c + 12);   /* meas | card: a click on that row of the page */
     else if (!strcmp(c, "devinfo") || !strncmp(c, "devinfo ", 8)) devinfo_console(c[7] ? c + 8 : "");   /* 裝置資訊頁: the reader's static and cheap fields; `devinfo exp` the background read */

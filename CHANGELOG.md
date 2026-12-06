@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.12.08 — song search
+
+Tried on both boards (round and FakePod) by the owner and over the console; the match speed on a 10,000-song library has not been measured on a board.
+- Song search: the first row of the song list is now split, "Shuffle" on the left and a magnifier on the right. The magnifier opens a T9 keypad page that searches the songs of the folder shown (the whole library from the root): type zhuyin or pinyin letters, English mixed in is fine, polyphonic characters match every reading, Traditional and Simplified titles both match. A key pressed once stands for its whole group; pressing the same key again within a second picks one exact letter or mark (like an old phone). Matches on the title and the file name only (not the artist). Results come ten to a page, with no match count and a row that skips ten pages; best matches first (title starts with it, then a word or character starts with it, then anywhere inside).
+- Both the full spelling ("xiaoyu") and the first sounds ("xy", or ㄒㄩ) find 小雨; "xu" does not (the first letter of 雨 is y).
+- Tapping a result plays it and makes the whole library the play range: shuffle goes on shuffling the whole library, sequential continues with the next song in library order.
+- New setting Settings > Display > "Search keypad": Auto (zhuyin for Traditional Chinese, letters otherwise), Zhuyin, Pinyin letters. In the page, the key at the bottom middle switches between the pads for that visit.
+- The UI font gains the 37 zhuyin marks and two icons (magnifier, backspace). It comes with the fonts built into the image; **a card that holds its own copy of the fonts in `_player/fonts/` must get the new `ui-tc.ttf` (or delete the copy), or the zhuyin keys show as missing glyphs.**
+- Reading table: from the Unicode Unihan database (Unicode License v3, listed in THIRD_PARTY_NOTICES.md), about 100 KB of flash, nothing in RAM.
+- The TF card pack is unchanged: keep the card pack from 2026.12.01.
+
 ## 2026.12.07 — USB DAC heard on a board, deep sleep on the round board
 
 Tested on the host and in the simulator. On boards: the USB DAC (square board, an asynchronous USB Audio Class 2 dongle, sound heard), the new screens on the square board, and one deep sleep and knob wake of the round board:

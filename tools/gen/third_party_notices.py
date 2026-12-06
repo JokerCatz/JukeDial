@@ -86,12 +86,15 @@ OTHER = [
     ("Material Symbols Rounded", "0.49.0", "Apache-2.0", "`docs/licenses/ICONS.md`", FW, "Same."),
     ("ECDICT (100-word sample)", "-", "MIT", "`docs/licenses/ECDICT-MIT.txt`", FW, "`app/main/assets/vocab/sample.zip`."),
     ("NightPlayer (FakePod Nano firmware)", "-", "MIT", "`docs/licenses/NightPlayer-MIT.md`", FW, "Register values and sequences used as facts; no code copied."),
+    ("Unicode Unihan database (Unihan_Readings.txt)", "Unicode 18.0.0 (2026-07-31)", "Unicode-3.0 (Unicode License v3)", "`docs/licenses/unicode-LICENSE-v3.txt`", FW,
+     "The Mandarin readings (kMandarin, kHanyuPinyin, kXHC1983, kHanyuPinlu) of U+4E00-9FFF, without tones, converted to a reading table by `tools/gen/search_gen.py`: `components/player_core/src/pc_search_tbl.c` (song search)."),
     ("zzfx, jsfxr (sound-effect parameter sources)", "-", "MIT, Unlicense", "`docs/licenses/zzfx-MIT.txt`, `docs/licenses/jsfxr-UNLICENSE.txt`, `docs/licenses/sfx-bank-credits.md`", FW, "Parameters only; the sounds are synthesized by our own code."),
 ]
 
 ATTRIBUTION = [
     "Portions of this software are copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved.",
     "Icons: Tabler Icons (MIT) and Material Symbols (Apache-2.0).",
+    "The song search's reading table is derived from the Unicode Unihan database: Copyright (c) 1991-2026 Unicode, Inc. (Unicode License v3, docs/licenses/unicode-LICENSE-v3.txt).",
     "cRSID 1.58 by Hermit (Mihaly Horvath), used under the author's informal licence (docs/licenses/cRSID-WTF.txt).",
     "The libpng and zlib notices are the files named in the table above; the zlib licence requires that the origin of the software is not misrepresented.",
     "LDAC is a Sony trademark; aptX is a Qualcomm trademark. This firmware is not certified by Sony or Qualcomm; use is personal and non-commercial (see LICENSING.md).",

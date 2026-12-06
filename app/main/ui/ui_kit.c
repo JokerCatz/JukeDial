@@ -89,6 +89,7 @@ static pg_t *pg_of(const lv_obj_t *l)
 }
 static pg_t *pg_on(const lv_obj_t *l) { pg_t *p = pg_of(l); return p && p->pages > 1 ? p : NULL; }
 static void pg_gone(lv_event_t *e) { pg_t *p = pg_of(lv_event_get_target_obj(e)); if (p) memset(p, 0, sizeof *p); }
+static void list_recentre(lv_obj_t *l);
 /* show page np (0-based): the rows are rebuilt by the page's fill callback, the view is at the top (at_end false) or at the bottom */
 static void pg_turn(pg_t *p, int np, bool at_end)
 {
@@ -96,6 +97,7 @@ static void pg_turn(pg_t *p, int np, bool at_end)
     lv_obj_clean(p->list);
     p->fill(np, p->u);
     ui_page_bubble_set(p->bubble, p->page, p->pages);   /* fill may have restarted the pager (a library swapped in: page 0, new count) */
+    list_recentre(p->list);
     lv_obj_update_layout(p->list);
     lv_obj_scroll_by_bounded(p->list, 0, at_end ? -1000000 : 1000000, LV_ANIM_OFF);
 }
@@ -124,6 +126,13 @@ void ui_list_pager(lv_obj_t *list, int page, int pages, void (*fill)(int page, v
         ui_page_bubble_set(p->bubble, page, pages);
     }
     adopt(list);
+    list_recentre(list);                              /* the page refilled the list before this: a short titled list sits in the middle again */
+}
+void ui_list_pager_goto(lv_obj_t *list, int page)
+{
+    pg_t *p = pg_on(list);
+    if (!p) return;
+    pg_turn(p, page < 0 ? 0 : page >= p->pages ? p->pages - 1 : page, false);
 }
 void ui_list_pager_resume(lv_obj_t *list) { if (list && lv_obj_is_valid(list)) adopt(list); }
 
@@ -157,6 +166,16 @@ static void list_centre_cb(void *a)
 }
 static void list_centre_del(lv_event_t *e) { lv_async_call_cancel(list_centre_cb, lv_event_get_target(e)); }
 #endif
+/* a titled list on the square panel whose rows were rebuilt (a paged one: the search results): centred again for its new rows; other lists: nothing */
+static void list_recentre(lv_obj_t *l)
+{
+#if !UI_ROUND
+    for (uint32_t i = 0; l && i < lv_obj_get_event_count(l); i++)
+        if (lv_event_dsc_get_cb(lv_obj_get_event_dsc(l, i)) == list_centre_del) { lv_async_call_cancel(list_centre_cb, l); lv_async_call(list_centre_cb, l); return; }
+#else
+    (void)l;
+#endif
+}
 
 lv_obj_t *ui_list(lv_obj_t *parent)
 {
@@ -193,6 +212,30 @@ lv_obj_t *ui_list_row(lv_obj_t *list, const char *text, lv_color_t bg, lv_event_
         lv_label_set_text(l, text);
     }
     return b;
+}
+
+lv_obj_t *ui_list_row_split(lv_obj_t *list, const char *text, lv_color_t bg, lv_event_cb_t cb, void *user, const char *right, lv_event_cb_t cb2, void *user2)
+{
+    lv_obj_t *h = lv_obj_create(list);                    /* the row: a transparent holder of the two parts, one list child (a page's row arithmetic stays one row) */
+    lv_obj_remove_style_all(h);
+    lv_obj_set_size(h, UI_ROW_W, UI_ROW_H);
+    lv_obj_remove_flag(h, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(h, LV_OBJ_FLAG_EVENT_BUBBLE);
+    const int lw = UI_ROW_W - UI_ROW_SPLIT_W - UI_TAP_GAP;
+    lv_obj_t *l = ui_list_row(h, text, bg, cb, user);
+    lv_obj_set_width(l, lw);
+    if (lv_obj_get_child_count(l)) lv_obj_set_width(lv_obj_get_child(l, 0), lw - (UI_ROW_W - UI_ROW_LABEL_W));
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *r = ui_list_row(h, right, UI_SYS, cb2, user2);
+    lv_obj_set_width(r, UI_ROW_SPLIT_W);
+    lv_obj_set_style_pad_hor(r, 0, 0);
+    if (lv_obj_get_child_count(r)) {
+        lv_obj_t *rl = lv_obj_get_child(r, 0);
+        lv_obj_set_width(rl, UI_ROW_SPLIT_W);
+        lv_obj_set_style_text_align(rl, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    lv_obj_align(r, LV_ALIGN_RIGHT_MID, 0, 0);
+    return h;
 }
 
 void ui_list_row_fill(lv_obj_t *row)
@@ -604,6 +647,64 @@ lv_obj_t *ui_choice_grid(lv_obj_t *parent, int cols, int rows, lv_event_cb_t cb,
             if (cells) cells[r * cols + c] = b;
         }
     return g;
+}
+
+#define UI_FLAG_KEY_HELD LV_OBJ_FLAG_USER_3
+static void key_pressed(lv_event_t *e) { lv_obj_remove_flag(lv_event_get_current_target_obj(e), UI_FLAG_KEY_HELD); }
+static void key_click_gate(lv_event_t *e)                 /* runs before the page's handler: the release after a hold is not a tap */
+{
+    lv_obj_t *k = lv_event_get_current_target_obj(e);
+    if (lv_obj_has_flag(k, UI_FLAG_KEY_HELD)) { lv_obj_remove_flag(k, UI_FLAG_KEY_HELD); lv_event_stop_processing(e); }
+}
+static void key_long(lv_event_t *e)
+{
+    void (*hold)(void) = (void (*)(void))lv_event_get_user_data(e);
+    lv_obj_add_flag(lv_event_get_current_target_obj(e), UI_FLAG_KEY_HELD);
+    if (hold) hold();
+}
+lv_obj_t *ui_keypad(lv_obj_t *parent, int cols, int rows, lv_event_cb_t cb, lv_obj_t **keys)
+{
+    if (cols < 1) cols = 1;
+    if (cols > 4) cols = 4;
+    if (rows < 1) rows = 1;
+    if (rows > 5) rows = 5;
+    const int band = UI_KEYPAD_BOTTOM - UI_KEYPAD_TOP, kh = (band - (rows - 1) * UI_TAP_GAP) / rows;
+    lv_obj_t *g = holder(parent, UI_KEYPAD_W_MAX, band, (UI_KEYPAD_TOP + UI_KEYPAD_BOTTOM) / 2);
+    for (int r = 0; r < rows; r++) {
+        const int top = UI_KEYPAD_TOP + r * (kh + UI_TAP_GAP), bot = top + kh;
+        int w = UI_KEYPAD_W_MAX;
+        if (UI_ROUND) {                                   /* the far edge of this row (from the panel centre) must keep the glass margin at the row's corners */
+            const int rad = UI_W / 2, far = (top < 0 ? -top : top) > (bot < 0 ? -bot : bot) ? (top < 0 ? -top : top) : (bot < 0 ? -bot : bot);
+            const int half = far < rad ? isqrt(rad * rad - far * far) - UI_KEYPAD_GLASS : 0;
+            if (2 * half < w) w = 2 * half;
+        }
+        int kw = (w - (cols - 1) * UI_TAP_GAP) / cols;
+        if (kw < UI_TAP_MIN) kw = UI_TAP_MIN;
+        const int tw = cols * kw + (cols - 1) * UI_TAP_GAP, cy = top + kh / 2 - (UI_KEYPAD_TOP + UI_KEYPAD_BOTTOM) / 2;
+        for (int c = 0; c < cols; c++) {
+            lv_obj_t *l;
+            lv_obj_t *b = ui_button(g, kw, kh, -tw / 2 + kw / 2 + c * (kw + UI_TAP_GAP), cy, NULL, NULL, &l);
+            lv_obj_set_style_radius(b, kh / 3, 0);
+            lv_obj_set_style_bg_color(b, UI_PANEL2, 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_add_flag(b, UI_FLAG_TAP_ONLY);
+            lv_obj_add_event_cb(b, key_pressed, LV_EVENT_PRESSED, NULL);
+            lv_obj_add_event_cb(b, key_click_gate, LV_EVENT_CLICKED, NULL);
+            if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)(r * cols + c));
+            lv_label_set_text(l, "");
+            lv_obj_set_width(l, kw - 4);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_CLIP);
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_line_space(l, UI_KEYPAD_LINE_SPACE, 0);
+            lv_obj_center(l);
+            if (keys) keys[r * cols + c] = b;
+        }
+    }
+    return g;
+}
+void ui_keypad_hold(lv_obj_t *key, void (*hold)(void))
+{
+    if (key) lv_obj_add_event_cb(key, key_long, LV_EVENT_LONG_PRESSED, (void *)hold);
 }
 
 void ui_pill_set_text(lv_obj_t *pill, const char *text)

@@ -91,6 +91,12 @@
 #define UI_GRID_DX           76
 #define UI_GRID_Y0           (-88)
 #define UI_GRID_Y1           72
+#define UI_KEYPAD_TOP        (-128)  /* ui_keypad (song search, 2026-12-06): the band of its rows, below the title slot's line, one gap above Back */
+#define UI_KEYPAD_BOTTOM     (UI_BACK_Y - UI_BACK_H / 2 - UI_TAP_GAP)
+#define UI_KEYPAD_W_MAX      280     /* a row is at most this wide; on the glass each row is as wide as the circle allows at its far edge less UI_KEYPAD_GLASS */
+#define UI_KEYPAD_GLASS      8
+#define UI_KEYPAD_LINE_SPACE (-6)    /* a two-line key label (the line height of the 20 px CJK font is about 29) */
+#define UI_ROW_SPLIT_W       64      /* ui_list_row_split: the small right part (the search magnifier of the song tree's first row) */
 #define UI_PADS_M            0                            /* the drum pads' grid (inst_pads.c, square only) and their hub and label width */
 #define UI_PADS_GAP          0
 #define UI_PADS_HUB_D        0
@@ -160,6 +166,12 @@
 #define UI_GRID_DX           108
 #define UI_GRID_Y0           (-126)
 #define UI_GRID_Y1           106
+#define UI_KEYPAD_TOP        (-178)
+#define UI_KEYPAD_BOTTOM     214
+#define UI_KEYPAD_W_MAX      420
+#define UI_KEYPAD_GLASS      0
+#define UI_KEYPAD_LINE_SPACE (-4)
+#define UI_ROW_SPLIT_W       96
 #define UI_PADS_M            12
 #define UI_PADS_GAP          6
 #define UI_PADS_HUB_D        132
@@ -309,6 +321,8 @@ _Static_assert(UI_BACK_Y + UI_BACK_H / 2 <= UI_H / 2, "Back stays on the panel")
 _Static_assert(3 * UI_NOWA_STATUS_D + 2 * UI_NOWA_STATUS_GAP <= UI_W - UI_NOW_M - UI_NOWA_COVER_D - UI_NOW_M, "A: the status icons fit the column right of the cover");
 _Static_assert(UI_NG_CELL_W <= UI_W / 3 && UI_NG_CELL_H + UI_NG_BAND_H <= UI_H / 3, "the nine-grid's cells leave room for a band between two rows");
 #endif
+_Static_assert((UI_KEYPAD_BOTTOM - UI_KEYPAD_TOP - 3 * UI_TAP_GAP) / 4 >= UI_TAP_MIN, "a 4-row keypad's keys are tap targets");
+_Static_assert(UI_ROW_SPLIT_W >= UI_TAP_MIN && UI_ROW_W - UI_ROW_SPLIT_W - UI_TAP_GAP >= 2 * UI_TAP_MIN, "both parts of a split row are tap targets");
 #if UI_ROUND
 _Static_assert(UI_BACK_Y + UI_BACK_H / 2 <= UI_H / 2 - 18, "Back keeps the glass margin of the round panel");
 #endif

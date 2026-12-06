@@ -147,7 +147,7 @@ for pg in "scan; @1; uipush tracks3"; do   # a level of 100 songs (LIBTREE's "ma
     NOWFRESH=treefresh nowrun t4_list_rows_48 "screen on; vol 0; $pg; @0.3; simknob -1; @0.2; uiboxes clip; simknob 3; @0.2; uiboxes clip" && {
         bad=$(awk '/^APP uiboxes end/{k++} k==0 && /^APP uibox button/ && !/\|(Back|返回)$/ && n < 3 { n++; if ($7 - $5 + 1 != 48) bad = bad " " ($7 - $5 + 1) } END { print bad }' <<<"$out")
         [ -z "$bad" ] || { EVID="$pg: first rows not 48 high:$bad"; fail t4_list_rows_48; }
-        r1=$(awk '/^APP uiboxes end/{k++} k==0 && /^APP uibox button/ && !/\|(Back|返回)$/ { n++; if (n == 1) y1 = $5; if (n == 4) { t = substr($0, index($0, "|")); print y1, t; exit } }' <<<"$out")
+        r1=$(awk -v sp="[|]($SPLIT_RIGHT)\$" '/^APP uiboxes end/{k++} k==0 && /^APP uibox button/ && !/\|(Back|返回)$/ && $0 !~ sp { n++; if (n == 1) y1 = $5; if (n == 4) { t = substr($0, index($0, "|")); print y1, t; exit } }' <<<"$out")
         y1=${r1%% *}; t=${r1#* }
         y4=$(awk -v t="$t" '/^APP uiboxes end/{k++} k==1 && /^APP uibox button/ && substr($0, index($0, "|")) == t { print $5; exit }' <<<"$out")
         d=$((y1 - ${y4:-999})); [ ${d#-} -le 1 ] || { EVID="$pg: after 3 detents row 4 ($t) is at y=$y4, row 1 was at y=$y1"; fail t4_list_step; }; }

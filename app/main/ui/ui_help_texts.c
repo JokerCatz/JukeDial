@@ -129,6 +129,26 @@ static int usbmode_body(char *b, size_t n, bool zh, int arg)
 const ui_help_t HELP_USBMODE = { .id = "usbmode", .title_zh = "USB 模式", .title_en = "USB mode", .body_fn = usbmode_body };
 
 
+/* 歌曲搜尋 (2026-12-06, scr_search.c): the pads, multi-tap, the order of the results, what plays after */
+const ui_help_t HELP_SEARCH = {
+    .id = "search",
+    .title_zh = "搜尋歌曲", .title_en = "Song search",
+    .body_zh = "在曲庫頁第一列右邊的放大鏡打開。搜尋的範圍是打開時的那一層資料夾和它所有的子資料夾；從曲庫最上層打開就是整個曲庫\n\n"
+               "像傳統手機的九宮格：按一下一個鍵，代表這個鍵上的任何一個字母或注音。字母鍵的 2 到 9 和電話一樣，0 是數字 0 和 1。中文歌名用拼音或注音都能找，可以打全拼（zhongguo），也可以只打每個字的第一個音（zg）。英文和數字照字面比對\n\n"
+               "一秒內連按同一個鍵，會依序換成這個鍵上的某一個字母或注音（精確），再按回到整組；停一秒或按別的鍵就定下來。上面那行裡，整組的鍵用顏色標出，精確的字照原樣顯示\n\n"
+               "左下的鍵刪掉最後一個，按住不放清空全部。左上（字母鍵盤）或中下（注音鍵盤）的鍵切換兩種鍵盤，只在這次有效；一開始用哪種在 設定 > 顯示 > 搜尋鍵盤（自動：繁體中文用注音，其他語言用拼音）\n\n"
+               "右下的放大鏡顯示結果：從歌名開頭就符合的排最前面，其次是從某個字或詞開頭符合的，最後是中間符合的；同一類照曲庫順序。結果不顯示總數。側滑換頁，第一列回到鍵盤\n\n"
+               "點一首歌就播放它，之後的播放範圍是整個曲庫：隨機從整個曲庫挑，循序接著曲庫裡的下一首\n\n"
+               "只比對歌名和檔名，不比對演出者和專輯。多音字的每個讀音都算",
+    .body_en = "Open it with the magnifier at the right of the first row of the song list. It searches the folder shown and all its sub-folders; opened at the top of the library it searches everything\n\n"
+               "It works like an old phone keypad: one press of a key stands for any of its letters (or zhuyin marks). Keys 2 to 9 carry the letters as on a phone, 0 stands for the digits 0 and 1. Chinese titles are found by their pinyin or zhuyin, spelled out (zhongguo) or by the first sound of each character (zg). English letters and digits match as they are\n\n"
+               "Pressing the same key again within a second steps through its letters one by one (an exact letter), then back to the whole key; a second of quiet or another key keeps it. In the line at the top a whole key shows in colour, an exact letter as it is\n\n"
+               "The bottom left key deletes the last press; hold it to clear everything. The top left key (letter pad) or the bottom middle key (zhuyin pad) switches the pad for this visit; the pad it starts with is Settings > Display > Search keypad (Auto: zhuyin in Traditional Chinese, letters otherwise)\n\n"
+               "The magnifier at the bottom right shows the results: titles that match from their start first, then those that match from the start of a word or character, then the rest; library order inside each group. No count is shown. A side flick turns the page; the first row goes back to the keypad\n\n"
+               "Tapping a song plays it, and the whole library becomes what plays next: shuffle picks from all of it, in order the next song of the library follows\n\n"
+               "Only titles and file names are searched, not artists or albums. Every reading of a character with several readings counts",
+};
+
 /* 裝置資訊頁 (plan 2026-12-06-device-info): raw values only, what refreshes how often, the headphone measurement (FakePod CS43131: DS Table 3-7 accuracy, 8-1200 ohm) */
 const ui_help_t HELP_DEVINFO = {
     .id = "devinfo",
@@ -598,6 +618,7 @@ const ui_help_t *const UI_HELPS[] = {
     &HELP_RATETEST,
     &HELP_CARD,
     &HELP_CARDTEST,
+    &HELP_SEARCH,
     &HELP_DEVINFO,
     &HELP_GAMES,
     &HELP_SFXBANK,

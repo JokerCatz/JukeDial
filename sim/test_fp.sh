@@ -301,6 +301,8 @@ NOWFP_FP=1
 . sim/tests/44_ninegrid.sh   # the FakePod nine-grid (needs nfp / nfl from 39)
 DEVINFO_FP=1
 . sim/tests/50_devinfo.sh   # the device info page on the square panel: the headphone group and its measurement
+SEARCH_FP=1
+. sim/tests/53_search.sh   # the song search on the square panel: the split row, the keypad, a result plays
 
 # the geometry file holds on a square panel too (its static asserts are compiled in the square build already; this keeps the claim honest)
 [ "$(grep -c 'UI_RGRID_' app/main/ui/ui_geom.h)" -ge 8 ] || fail fp_geom_grid_macros

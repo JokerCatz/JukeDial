@@ -88,6 +88,7 @@ pc_test(test_rsq_order pc_rsq.c)
 target_compile_options(test_rsq_order PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/rsq_order_hook.h)   # T10b fix 2: the hand-off's loads / stores recorded
 pc_test(test_halve pc_halve.c pc_dec2.c pc_rate.c)
 target_compile_definitions(test_halve PRIVATE PC_SRC_MAX_RATE=384000)
+pc_test(test_search pc_search.c pc_search_tbl.c)
 pc_test(test_utf pc_utf.c pc_io.c)
 pc_test(test_rg pc_rg.c)
 pc_test(test_gapless pc_gapless.c)

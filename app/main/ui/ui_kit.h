@@ -66,6 +66,10 @@ lv_obj_t *ui_list_note(lv_obj_t *list, const char *text);
 void ui_list_row_set_text(lv_obj_t *row, const char *text);
 /* A row whose text may take two lines (a long action): like ui_list_row, but the label (child 0, for ui_arm_tap) wraps and the row grows to fit it, at least 48 high. */
 lv_obj_t *ui_list_row_wrap(lv_obj_t *list, const char *text, lv_color_t bg, lv_event_cb_t cb, void *user);
+/* A split row (song search, 2026-12-06): one list row in two buttons, a large left part like ui_list_row (text, bg, cb(user)) and a small right part UI_ROW_SPLIT_W wide
+ * holding `right` (an icon string, in UI_SYS; cb2(user2)). Both are tap targets inside the round glass wherever the row sits. Returns the row (a transparent holder): the left
+ * button is its child 0 (its label is the left button's child 0), the right button child 1. */
+lv_obj_t *ui_list_row_split(lv_obj_t *list, const char *text, lv_color_t bg, lv_event_cb_t cb, void *user, const char *right, lv_event_cb_t cb2, void *user2);
 /* A group heading inside a list (UI_A1, left aligned, non-clickable). */
 void ui_list_header(lv_obj_t *list, const char *text);
 /* The knob: one row (UI_ROW_H + UI_ROW_GAP) a detent, bounded, no animation. Returns true (the page's on_knob can return it); `list` NULL -> false. */
@@ -104,6 +108,12 @@ void ui_pill_set_text(lv_obj_t *pill, const char *text);   /* the pill's label (
 lv_obj_t *ui_choice_row(lv_obj_t *parent, ui_slot_t s, int n, lv_event_cb_t cb, lv_obj_t **cells);
 /* cols x rows (1..2 each) cells UI_GRID_W x UI_GRID_H, user = row * cols + col; cells[] gets them (may be NULL; the entries past the 1..4 cells made, up to the size asked, are set NULL). 2 x 2: x +-UI_GRID_DX, row centres UI_GRID_Y0 / UI_GRID_Y1. */
 lv_obj_t *ui_choice_grid(lv_obj_t *parent, int cols, int rows, lv_event_cb_t cb, lv_obj_t **cells);
+/* A keypad (song search, 2026-12-06): cols (1..4) x rows (1..5) kit buttons filling the band under the title slot down to one gap above Back (UI_KEYPAD_TOP / _BOTTOM);
+ * on the round glass each row is as wide as the circle allows at its far edge (at most UI_KEYPAD_W_MAX), so its corners stay on the glass. user = row * cols + col; keys[] gets
+ * them (may be NULL). A key's label (child 0) may hold two lines ("2\nabc": the lines sit tight). Texts and looks through ui_choice_set. */
+lv_obj_t *ui_keypad(lv_obj_t *parent, int cols, int rows, lv_event_cb_t cb, lv_obj_t **keys);
+/* A key of ui_keypad that also has a hold (a long press): hold() runs, and the tap that would end the press is swallowed (the key's cb does not run). */
+void ui_keypad_hold(lv_obj_t *key, void (*hold)(void));
 void ui_choice_set(lv_obj_t *cell, const char *text, int look);              /* text NULL: unchanged */
 /* A control with three or more values outside a list or ring: shows text(axis); a tap borrows the knob and steps once (step), then the knob steps it for UI_HOLD_MS; the label follows
  * every step. The button owns the borrow (its deletion ends it); its user data is one small PSRAM block, freed with it. */
@@ -149,6 +159,7 @@ lv_obj_t *ui_page_bubble(lv_obj_t *parent, lv_align_t align, int x, int y);
 int ui_page_bubble_h(void);   /* its height: the square status strip starts below the bubble (never covers it) */
 void ui_page_bubble_set(lv_obj_t *b, int page, int pages);
 void ui_list_pager(lv_obj_t *list, int page, int pages, void (*fill)(int page, void *u), void *u);   /* LIB: `list` (the newest ui_list, already holding page `page`, 0-based) is one of `pages`: the side flick turns the page (wrapping), the knob past the last / first row of a page goes on to the next / previous one, the bubble "n-N" sits under the list (not made for one page). fill(page, u) adds the rows of that page to the emptied list. */
+void ui_list_pager_goto(lv_obj_t *list, int page);   /* a paged list shows page `page` now (0-based, clamped), as a turn does: the rows are rebuilt by fill, the view at the top */
 void ui_list_pager_resume(lv_obj_t *list);   /* a paged page that is on top again (on_resume): its list takes the flick and the knob again */
 void ui_list_flick(lv_obj_t *page, int dir);       /* GS: a left (+1) / right (-1) flick on a page with a list: it scrolls by a screenful, no animation; no-op without a list */
 

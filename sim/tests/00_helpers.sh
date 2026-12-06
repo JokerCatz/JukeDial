@@ -170,7 +170,8 @@ many_packs() {   # <decks> <lists>
     local i; for ((i = 1; i <= $1; i++)); do cp app/main/assets/vocab/sample.zip "$T/fix/vocab/deck$(printf %02d $i).zip"; done
     for ((i = 1; i <= $2; i++)); do cp app/main/assets/lists/lunch.zip "$T/fix/lists/lunch$(printf %02d $i).zip"; done
 }
-list_rows() { grep '^APP uibox button' <<<"$1" | grep -v '|\(Back\|返回\)$' | awk '{print $4, $5, $6, $7}'; }
+SPLIT_RIGHT="$(printf '\xee\x90\xbc')|Find|搜尋|搜索"   # the text of a split row's right part (ui_list_row_split, 2026-12-06: the song tree's search magnifier, or its word without the icon font): not a row of its own for the row helpers
+list_rows() { grep '^APP uibox button' <<<"$1" | grep -v '|\(Back\|返回\)$' | grep -Ev "\\|($SPLIT_RIGHT)\$" | awk '{print $4, $5, $6, $7}'; }
 rows_disjoint() {   # <boxes output>
     local back; back=$(grep '^APP uibox button' <<<"$1" | grep '|\(Back\|返回\)$' | awk '{print $4, $5, $6, $7}')
     [ -n "$back" ] || back="9999 9999 9999 9999"   # GS: no Back button any more: only the rows against each other
@@ -221,7 +222,7 @@ ar() { grep '^APP uibox button .*|\(Repeat\|重複\): ' <<<"$out" | sed 's/.*|\(
 pickers_fix() { fresh; sim/pickers_root.sh "$T/pick" || fail t13_pickers_root; }   # the four lists' data (sim/pickers_root.sh, shared with make sim-leak); the 30 noise scenes are "simnoise 30 3"
 need_pick() { [ -d "$T/pick" ] || pickers_fix; }   # the four lists' data root, made on first use (22 makes it again and checks it)
 pfresh() { need_pick; rm -rf "$T/fix"; cp -r "$T/pick" "$T/fix"; }
-block_rows() { awk -v b="$2" '/^APP uiboxes end/{k++; next} k==b-1 && /^APP uibox button/ && !/\|(Back|返回)$/ {t=$0; sub(/^[^|]*\|/, "", t); print $4, $5, $6, $7 "|" t}' <<<"$1"; }
+block_rows() { awk -v b="$2" -v sp="[|]($SPLIT_RIGHT)\$" '/^APP uiboxes end/{k++; next} k==b-1 && /^APP uibox button/ && !/\|(Back|返回)$/ && $0 !~ sp {t=$0; sub(/^[^|]*\|/, "", t); print $4, $5, $6, $7 "|" t}' <<<"$1"; }
 picker_each() {   # <check> <open cmds> <first> <count> <page> [<prefix cmds>] [<verify cmds>]
     local chk=$1 open=$2 first=$3 cnt=$4 page=$5 pre=${6:-@0} ver=${7:-@0} c i k r o taps=""
     c="screen on; @0.5; $pre; $open; @0.3; uiboxes"; for ((i = 0; i < first + cnt; i++)); do c="$c; simknob 1; @0.1; uiboxes"; done

@@ -74,7 +74,8 @@ def separation(a, b):
 # (page or None = every page, what it is, why). A pair is excused by `pair_ok`, a single button by `button_ok`.
 EXCEPTIONS = [
     ("list_rows", "two buttons of one list: both UI_ROW_W wide, same x range, UI_ROW_GAP apart",
-     "the rows of a ui_list sit UI_ROW_GAP (4) apart by design (spec section 3); the list scrolls by one row, so a finger aims at a row, not at the gap"),
+     "the rows of a ui_list sit UI_ROW_GAP (4) apart by design (spec section 3); the list scrolls by one row, so a finger aims at a row, not at the gap. "
+     "The two parts of a split row (ui_list_row_split, 2026-12-06) count as rows too: inside one UI_ROW_W column, UI_ROW_GAP above / below the next row"),
     ("fortune_dice", "the faces of the dice (buttons side by side); not the Back button",
      "content, not controls: the dice are the page's one tap target drawn as three pictures; a tap on any of them rolls"),
 ]
@@ -173,6 +174,9 @@ def check_page(geo, page, boxes, back=True, labels=()):
             if separation(a, b) >= geo.tap_gap: continue
             if a.x1 == b.x1 and a.x2 == b.x2 and a.w == geo.row_w and b.w == geo.row_w and separation(a, b) >= geo.row_gap:
                 continue                                                # exception list_rows
+            if any(r.w == geo.row_w and p.x1 >= r.x1 and p.x2 <= r.x2 and (p.x1 == r.x1 or p.x2 == r.x2) for r, p in ((a, b), (b, a))) \
+                    and max(b.vy1 - a.vy2, a.vy1 - b.vy2) - 1 >= geo.row_gap:
+                continue                                                # exception list_rows: a part of a split row (ui_list_row_split) and the row above / below it
             if page == "fortune_dice" and not (a.is_back or b.is_back): continue   # exception fortune_dice
             bad.append(("gap", f"{a.full} {b.full}"))
     return bad

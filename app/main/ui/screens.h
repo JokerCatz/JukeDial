@@ -30,6 +30,8 @@ extern const ui_screen_t scr_tracks;   /* arg: (void *)(intptr_t)folder: that fo
 void scr_tracks_create(lv_obj_t *p, int folder, bool top);
 bool scr_tracks_knob(bool top, int d);
 void scr_tracks_resume(bool top);
+extern const ui_screen_t scr_search;   /* song search (2026-12-06): arg (void *)(intptr_t)folder, the scope with its sub-folders (-1: the whole library); opened from the song tree's first row (scr_search.c) */
+void scr_search_cmd(const char *args);   /* console "search open [folder] | key <0..11> | hold | back | tap <n> | show" */
 extern const ui_screen_t scr_scan;
 extern const ui_screen_t scr_chip;
 extern const ui_screen_t scr_noise;

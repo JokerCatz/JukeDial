@@ -1145,3 +1145,15 @@ S_ENTER_USB_MODE	進入 USB 模式	进入 USB 模式	Enter USB mode	translated
 S_USB_ASK_ALL	隨身碟、音效卡、鍵盤\n重開機，音樂會停	U盘、声卡、键盘\n重启，音乐会停止	Drive, sound card, keys\nReboots, music stops	translated	
 S_USB_ASK_DRIVE	隨身碟、鍵盤\n重開機，音樂會停	U盘、键盘\n重启，音乐会停止	Drive, keys\nReboots, music stops	translated	
 S_USB_ASK_SOUND	音效卡、鍵盤\n重開機，音樂會停	声卡、键盘\n重启，音乐会停止	Sound card, keys\nReboots, music stops	translated	
+S_SRCH_TITLE	搜尋	搜索	Search	translated	
+S_SRCH_PAD	搜尋鍵盤	搜索键盘	Search keypad	translated	
+S_SRCH_PAD_AUTO	自動	自动	Auto	translated	
+S_SRCH_PAD_ZHUYIN	注音	注音	Zhuyin	translated	
+S_SRCH_PAD_PINYIN	拼音字母	拼音字母	Pinyin letters	translated	
+S_SRCH_HINT	打歌名的音	打歌名的音	Type the title	translated	
+S_SRCH_NO_MATCH	沒有符合的歌	没有符合的歌曲	No matching songs	translated	
+S_SRCH_SEARCHING	搜尋中…	搜索中…	Searching…	translated	
+S_SRCH_TYPE_FIRST	先用鍵盤打字	先用键盘输入	Type on the keypad first	translated	
+S_SRCH_SKIP10	往後跳 10 頁	往后跳 10 页	Skip 10 pages	translated	
+S_SRCH_DEL	刪除	删除	Del	translated	
+S_SRCH_FIND	搜尋	搜索	Find	translated	the song tree's split row, right part, when the icon font is missing (S_SRCH_TITLE is the page title)

@@ -117,3 +117,5 @@ L_CALENDAR	行內：日期
 L_COPYRIGHT	行內：版權
 L_ARTIST	行內：演出者
 L_TRACKNO	行內：曲號
+L_SEARCH	行內：搜尋歌曲
+L_BACKSPACE	行內：刪除（搜尋鍵盤）

@@ -1148,6 +1148,18 @@ typedef enum {
     S_USB_ASK_ALL,
     S_USB_ASK_DRIVE,
     S_USB_ASK_SOUND,
+    S_SRCH_TITLE,
+    S_SRCH_PAD,
+    S_SRCH_PAD_AUTO,
+    S_SRCH_PAD_ZHUYIN,
+    S_SRCH_PAD_PINYIN,
+    S_SRCH_HINT,
+    S_SRCH_NO_MATCH,
+    S_SRCH_SEARCHING,
+    S_SRCH_TYPE_FIRST,
+    S_SRCH_SKIP10,
+    S_SRCH_DEL,
+    S_SRCH_FIND,
     S__COUNT
 } i18n_id_t;
 

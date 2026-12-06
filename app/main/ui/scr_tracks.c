@@ -2,7 +2,8 @@
 /* The song tree. One level of the library at a time: the first row shuffles this folder (with its sub-folders), then its own songs, then its sub-folders (the playing order); a long level
  * is PAGED (PAGE_ROWS items a page: the side flick turns the page, the knob runs on into the next one, the bubble says "n-N", all in ui_list_pager). A folder row opens the
  * next level IN this page (the page stack is eight deep, the tree up to nine levels), Back / the up flick goes up one level and, from the first level, leaves.
- * The music root is the same page with Rescan as its last row (scr_mp3.c is its name in the menu). */
+ * The music root is the same page with Rescan as its last row (scr_mp3.c is its name in the menu). The first row is split (2026-12-06): its small right part opens the song search
+ * (scr_search.c) over the level shown with its sub-folders. */
 #include <stdio.h>
 #include <string.h>
 #include "esp_attr.h"
@@ -52,6 +53,12 @@ static void shuffle_cb(lv_event_t *e)
     printf("APP pick mp3 %d\n", level(s));
     mp3_ctl_play_folder(level(s));                   /* a user action: it may replace what plays (rule R20) */
     go_now(s);
+}
+static void search_cb(lv_event_t *e)                 /* the first row's magnifier: search this level with its sub-folders (the music root: the whole library) */
+{
+    tree_t *s = inst_of(e, NULL);
+    ui_arm_cancel();
+    ui_push(&scr_search, (void *)(intptr_t)level(s));
 }
 static void song_cb(lv_event_t *e)
 {
@@ -104,8 +111,8 @@ static void fill(int page, void *u)
     char b[160];   /* ICON-B */
     if (g_lib.n) {
         const bool all = lv < 0;
-        ui_list_row(s->list, ui_icon_text(b, sizeof b, UI_ICON_L_SHUFFLE, all ? T(S_SHUFFLE_ALL) /* Shuffle all */ : T(S_SHUFFLE_THIS_FOLDER) /* Shuffle this folder */),
-                    scope == (all ? -1 : lv) ? UI_SEL : UI_SYS, shuffle_cb, PACK(inst, 0));
+        ui_list_row_split(s->list, ui_icon_text(b, sizeof b, UI_ICON_L_SHUFFLE, all ? T(S_SHUFFLE_ALL) /* Shuffle all */ : T(S_SHUFFLE_THIS_FOLDER) /* Shuffle this folder */),
+                          scope == (all ? -1 : lv) ? UI_SEL : UI_SYS, shuffle_cb, PACK(inst, 0), font_has_icons() ? UI_ICON_L_SEARCH : T(S_SRCH_FIND) /* 搜尋 */, search_cb, PACK(inst, 0));   /* 2026-12-06: the right part searches this level */
     } else if (s->top) ui_list_note(s->list, T(S_NO_SONGS_RESCAN) /* No songs, please rescan */);
     const int from = page * PAGE_ROWS, to = from + PAGE_ROWS < s->items ? from + PAGE_ROWS : s->items;
     int c = -1;                                       /* this level's own songs first, then its sub-folders (the playing order) */
