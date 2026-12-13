@@ -36,14 +36,14 @@ More FakePod-specific operation (nine-grid, three now-playing styles, tilt maze,
 | Battery / power | USB-C, voltage by ADC only | AXP2101: battery %, charging, USB / battery shown |
 | Real-time clock | none (time is not kept while powered off) | yes (RTC chip, time kept while powered off) |
 | Haptics | DRV2605L (knob clicks, feedback) | none |
-| LEDs | LED ring | none |
+| LEDs | none (the rim ring is drawn on the screen) | none |
 | Motion sensor | none | QMI8658 (tilt maze) |
 | Microphone | PDM | PDM |
 | TF card | yes | yes |
 
 ## What differs in use
 - **Navigation.** On the round board the knob scrolls and sets the volume, and any control with three or more values is set by tapping it, then turning. On FakePod the two keys do the same steps: top key up / "+1", bottom key down / "-1"; hold a key to repeat (about 2.5 s at most, because a long top-key press is the hardware power-off). Pressing both keys together turns the screen off and on. Touch and the gestures of chapter 2 work on both.
-- **Feel.** Haptic clicks and the LED ring are round-board features; on FakePod they are simply absent and their settings do nothing.
+- **Feel.** Haptic clicks and the on-screen rim ring are round-board features; on FakePod they are simply absent and their settings do nothing.
 - **Sound.** Both boards play 44.1 / 48 kHz and the hi-res rates up to their DAC's limit (see the table and chapter 17); the output ceiling is a setting (chapter 11). On FakePod the device volume is set in the CS43131 itself.
 - **Power.** FakePod shows "USB" or the battery level in quick settings (chapter 10); the round board shows neither.
 - **Power policy (FakePod only).** Settings > Auto power-off (off / 10 / 30 / 60 min, default 30) powers the unit off when nothing plays and nothing is touched; it never fires on USB power. A low-battery warning appears at 15 %, and at 5 % for a minute (or 2 % at start-up) the unit saves your place and powers off. Plugging in a cable while it is off shows a charge screen (percent, charging state) instead of starting the player; press the power key to start. The round board has none of this.

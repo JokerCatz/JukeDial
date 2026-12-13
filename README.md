@@ -12,7 +12,9 @@
 <em>Left: the round board (JC3636F118). Right: the square Fake Pod Nano Pro ("FakePod" for short in this project).</em>
 </p>
 
-**JukeDial** is a pocket music player and desk gadget for the **ESP32-S31**. One code base runs on two boards: **JC3636F118** (360 x 360 round touch screen, knob, haptic motor, LED ring) and **Fake Pod Nano Pro** (460 x 460 square screen, two keys, AXP2101 power chip, CS43131 DAC). It plays music from a TF card, outputs through a wired DAC, Bluetooth or Auracast, tunes internet radio, and adds a clock, small tools, games, an instrument app and ambient screens. Everything is driven by gestures (flick, drag, hold) and the knob, with no deep menus to dig through. Built on ESP-IDF v6.1, LVGL 9.5 and Bluedroid; the interface is in Traditional Chinese, Simplified Chinese and English.
+**JukeDial** is a pocket music player and desk gadget for the **ESP32-S31**. One code base runs on two boards: **JC3636F118** (360 x 360 round touch screen, knob, haptic motor, a ring of light drawn on the screen rim; the board has no LED hardware) and **Fake Pod Nano Pro** (460 x 460 square screen, two keys, AXP2101 power chip, CS43131 DAC). It plays music from a TF card, outputs through a wired DAC, Bluetooth or Auracast, tunes internet radio, and adds a clock, small tools, games, an instrument app and ambient screens. Everything is driven by gestures (flick, drag, hold) and the knob, with no deep menus to dig through. Built on ESP-IDF v6.1, LVGL 9.5 and Bluedroid; the interface is in Traditional Chinese, Simplified Chinese and English.
+
+> **Which round board?** JukeDial is built and tested on the round JC3636F118 **without the RGB LED ring**. A newer variant looks almost identical but has a real RGB LED ring and apparently a small built-in speaker, probably driven by a different (likely lower-grade) audio chip with a built-in amplifier. The author does not own that variant, so it is **untested and not supported**: its pins, audio path and LED ring are unknown, and this firmware may not work on it or may not drive its extra hardware. Check which one you have before flashing; do not assume the firmware fits it because the two look alike.
 
 **What it looks like** (simulator screenshots; the track and station names are invented):
 
@@ -57,7 +59,7 @@ JukeDial's priorities are explicit: **support as many formats as possible, the b
 | Instrument app | Supported | Supported |
 | External mode (drive / sound card / keypad) | Supported | Supported |
 | Card diagnostics | Supported | Supported |
-| Knob, haptics, LED ring | Supported | - |
+| Knob, haptics, on-screen rim ring (software, no LED hardware) | Supported | - |
 | Two keys, invisible nine-grid tap zones, blind keys with the screen off | - | Supported |
 | Battery level, auto power-off, charge screen | - (reads the supply voltage only) | Experimental |
 | Headphone-jack detection, inline remote | - | Not supported |
